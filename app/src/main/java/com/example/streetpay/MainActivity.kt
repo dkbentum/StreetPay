@@ -5,12 +5,15 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Telephony
 import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +24,8 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -29,12 +34,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.streetpay.data.AppMode
+import com.example.streetpay.data.AppPrefs
 import com.example.streetpay.gesture.GestureRecognizerHelper
+import com.example.streetpay.mode.AppModeController
+import com.example.streetpay.mode.KioskManager
 import com.example.streetpay.sms.SmsScanner
 import com.example.streetpay.util.SoundManager
 import com.example.streetpay.ui.screens.AnalyticsScreen
 import com.example.streetpay.ui.screens.SettingsScreen
 import com.example.streetpay.ui.screens.TransactionListScreen
+import com.example.streetpay.ui.theme.StreetPayTheme
 import com.example.streetpay.ui.viewmodel.TransactionViewModel
 import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
@@ -90,11 +100,49 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
         }
 
         setContent {
+          StreetPayTheme {
             val navController = rememberNavController()
             val vm: TransactionViewModel = viewModel()
             viewModel = vm
 
             val isGestureEnabled by vm.isGestureEnabled.collectAsState()
+            val isShowOverLockScreen by vm.isShowOverLockScreenEnabled.collectAsState()
+            val isKeepScreenOn by vm.isKeepScreenOnEnabled.collectAsState()
+            val appMode by vm.appMode.collectAsState()
+            val previousMode = remember { mutableStateOf<AppMode?>(null) }
+
+            // Start/stop per-mode behaviour on launch and whenever the mode changes.
+            LaunchedEffect(appMode) {
+                AppModeController.applyBackground(this@MainActivity, appMode)
+                if (appMode == AppMode.KIOSK) {
+                    KioskManager.enter(this@MainActivity)
+                } else if (previousMode.value == AppMode.KIOSK || KioskManager.isInLockTask(this@MainActivity)) {
+                    KioskManager.exit(this@MainActivity, keepScreenOn = vm.isKeepScreenOnEnabled.value)
+                }
+                previousMode.value = appMode
+            }
+
+            LaunchedEffect(isShowOverLockScreen) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    setShowWhenLocked(isShowOverLockScreen)
+                    setTurnScreenOn(isShowOverLockScreen)
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (isShowOverLockScreen) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+                    }
+                }
+            }
+
+            LaunchedEffect(isKeepScreenOn, appMode) {
+                if (isKeepScreenOn || appMode == AppMode.KIOSK) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
 
             LaunchedEffect(isGestureEnabled) {
                 if (isGestureEnabled) {
@@ -119,11 +167,12 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                 if (found && vm.isSoundEnabled.value) {
                     SoundManager.playNotificationSound(this@MainActivity, vm.notificationSoundUri.value)
                 }
-                vm.connectUsb()
             }
 
             NavHost(navController = navController, startDestination = "transactions") {
                 composable("transactions") {
+                    // In Kiosk mode Back on the main screen must not close the app.
+                    BackHandler(enabled = appMode == AppMode.KIOSK) {}
                     TransactionListScreen(
                         viewModel = vm,
                         onNavigateToAnalytics = { navController.navigate("analytics") },
@@ -137,6 +186,25 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                     SettingsScreen(viewModel = vm, onBack = { navController.popBackStack() })
                 }
             }
+          }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A device owner can re-lock silently (e.g. after the screen was unpinned another way).
+        if (AppPrefs.appMode(this) == AppMode.KIOSK &&
+            KioskManager.isDeviceOwner(this) &&
+            !KioskManager.isInLockTask(this)
+        ) {
+            KioskManager.enter(this)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && AppPrefs.appMode(this) == AppMode.KIOSK) {
+            KioskManager.hideSystemBars(this)
         }
     }
 

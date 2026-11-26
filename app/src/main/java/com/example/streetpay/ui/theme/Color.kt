@@ -10,6 +10,16 @@ val Purple40 = Color(0xFF6650a4)
 val PurpleGrey40 = Color(0xFF625b71)
 val Pink40 = Color(0xFF7D5260)
 
+// StreetPay brand (deep green)
+val BrandGreen = Color(0xFF0B7A4B)
+val BrandGreenDark = Color(0xFF075C38)
+val BrandGreenLight = Color(0xFF7FD9A8)
+val BrandOnGreenContainer = Color(0xFF00210F)
+val BrandGreenContainer = Color(0xFFB6F2CD)
+val BrandGreenContainerDark = Color(0xFF00522F)
+val BrandAmber = Color(0xFFB26A00)
+val BrandAmberLight = Color(0xFFFFB95C)
+
 // Network Colors
 val MtnYellow = Color(0xFFFFCC00)
 val TelecelRed = Color(0xFFE60000)

@@ -8,7 +8,7 @@
         <!-- Re-centering the logo as the main icon -->
         <item name="windowSplashScreenAnimatedIcon">@drawable/my_splash</item>
         <!-- Matching the background of your image -->
-        <item name="windowSplashScreenBackground">#006437</item>
+        <item name="windowSplashScreenBackground">#004D27</item>
         <item name="postSplashScreenTheme">@style/Theme.StreetPay</item>
     </style>
 </resources>

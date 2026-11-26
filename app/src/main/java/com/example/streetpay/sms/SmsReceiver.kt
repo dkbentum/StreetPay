@@ -6,6 +6,7 @@ import android.content.Intent
 import android.provider.Telephony
 import android.util.Log
 import com.example.streetpay.data.AppDatabase
+import com.example.streetpay.util.WakeLockManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,6 +29,12 @@ class SmsReceiver : BroadcastReceiver() {
                         if (!db.transactionDao().exists(transaction.transactionId)) {
                             db.transactionDao().insert(transaction)
                             Log.d("SmsReceiver", "Inserted transaction: ${transaction.transactionId}")
+                            
+                            // Wake up screen if setting enabled
+                            val prefs = context.getSharedPreferences("streetpay_settings", Context.MODE_PRIVATE)
+                            if (prefs.getBoolean("wake_up_enabled", true)) {
+                                WakeLockManager.wakeUpScreen(context)
+                            }
                         }
                     }
                 }

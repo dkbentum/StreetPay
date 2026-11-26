@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Local tool output
+/.artifacts/
+/.idea/deviceManager.xml

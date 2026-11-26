@@ -6,8 +6,11 @@ import android.media.RingtoneManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.streetpay.data.AppDatabase
+import com.example.streetpay.data.AppMode
+import com.example.streetpay.data.AppPrefs
+import com.example.streetpay.server.DashboardSessions
+import com.example.streetpay.server.StreetPayServerService
 import com.example.streetpay.data.TransactionEntity
-import com.example.streetpay.usb.UsbSerialManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -17,8 +20,16 @@ import java.util.*
 class TransactionViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getDatabase(application)
     private val dao = db.transactionDao()
-    private val usbManager = UsbSerialManager(application)
-    private val prefs = application.getSharedPreferences("streetpay_settings", Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences(AppPrefs.NAME, Context.MODE_PRIVATE)
+
+    private val _appMode: MutableStateFlow<AppMode> = MutableStateFlow(AppPrefs.appMode(application))
+    val appMode: StateFlow<AppMode> = _appMode.asStateFlow()
+
+    private val _serverPort: MutableStateFlow<Int> = MutableStateFlow(AppPrefs.serverPort(application))
+    val serverPort: StateFlow<Int> = _serverPort.asStateFlow()
+
+    /** Live status of the Server-mode web dashboard (running, URL, error). */
+    val serverState: StateFlow<StreetPayServerService.State> = StreetPayServerService.state
 
     private val _selectedTransactionId = MutableStateFlow<String?>(null)
     val selectedTransactionId = _selectedTransactionId.asStateFlow()
@@ -40,6 +51,15 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     private val _isSoundEnabled = MutableStateFlow(prefs.getBoolean("sound_enabled", true))
     val isSoundEnabled = _isSoundEnabled.asStateFlow()
 
+    private val _isWakeUpEnabled = MutableStateFlow(prefs.getBoolean("wake_up_enabled", true))
+    val isWakeUpEnabled = _isWakeUpEnabled.asStateFlow()
+
+    private val _isShowOverLockScreenEnabled = MutableStateFlow(prefs.getBoolean("show_over_lock_screen", true))
+    val isShowOverLockScreenEnabled = _isShowOverLockScreenEnabled.asStateFlow()
+
+    private val _isKeepScreenOnEnabled = MutableStateFlow(prefs.getBoolean("keep_screen_on", true))
+    val isKeepScreenOnEnabled = _isKeepScreenOnEnabled.asStateFlow()
+
     private val _notificationSoundUri = MutableStateFlow(prefs.getString("sound_uri", null))
     val notificationSoundUri = _notificationSoundUri.asStateFlow()
 
@@ -55,7 +75,8 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), "Default")
 
-    val isUsbConnected = usbManager.isConnected
+    private val _toastMessage = MutableSharedFlow<String>()
+    val toastMessage = _toastMessage.asSharedFlow()
 
     val transactions = combine(_selectedDate, _selectedNetworks) { dateMillis, networks ->
         dateMillis to networks
@@ -68,12 +89,27 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
             .map { list -> list.filter { it.network in networks } }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    init {
-        viewModelScope.launch {
-            usbManager.commands.collect { command ->
-                handleExternalCommand(command)
-            }
+    /** Callers must check the admin PIN first when leaving Kiosk/Server mode (see SettingsScreen). */
+    fun setAppMode(mode: AppMode) {
+        // commit() so the server service / boot receiver read the new value straight away.
+        prefs.edit().putString(AppPrefs.KEY_APP_MODE, mode.name).commit()
+        _appMode.value = mode
+    }
+
+    /** Returns false if the port is outside 1024-65535. Restarts the server if it is running. */
+    fun setServerPort(port: Int): Boolean {
+        if (!AppPrefs.isValidPort(port)) return false
+        prefs.edit().putInt(AppPrefs.KEY_SERVER_PORT, port).commit()
+        _serverPort.value = port
+        if (_appMode.value == AppMode.SERVER) {
+            StreetPayServerService.start(getApplication())
         }
+        return true
+    }
+
+    /** Signs every browser out of the web dashboard, e.g. after the dashboard PIN changes. */
+    fun signOutDashboardSessions() {
+        DashboardSessions.revokeAll()
     }
 
     fun setDate(dateMillis: Long) {
@@ -103,15 +139,29 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
         prefs.edit().putBoolean("sound_enabled", _isSoundEnabled.value).apply()
     }
 
+    fun toggleWakeUpEnabled() {
+        _isWakeUpEnabled.value = !_isWakeUpEnabled.value
+        prefs.edit().putBoolean("wake_up_enabled", _isWakeUpEnabled.value).apply()
+    }
+
+    fun toggleShowOverLockScreenEnabled() {
+        _isShowOverLockScreenEnabled.value = !_isShowOverLockScreenEnabled.value
+        prefs.edit().putBoolean("show_over_lock_screen", _isShowOverLockScreenEnabled.value).apply()
+    }
+
+    fun toggleKeepScreenOnEnabled() {
+        _isKeepScreenOnEnabled.value = !_isKeepScreenOnEnabled.value
+        prefs.edit().putBoolean("keep_screen_on", _isKeepScreenOnEnabled.value).apply()
+    }
+
     fun setNotificationSound(uriString: String?) {
         _notificationSoundUri.value = uriString
         prefs.edit().putString("sound_uri", uriString).apply()
     }
 
-    fun clearAllTransactions() {
-        viewModelScope.launch {
-            dao.deleteAll()
-        }
+    /** Suspends until the delete has finished, so a rescan afterwards can't race it. */
+    suspend fun clearAllTransactions() {
+        dao.deleteAll()
     }
 
     fun toggleSeen(transaction: TransactionEntity) {
@@ -127,6 +177,7 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun handleExternalCommand(command: String) {
+        android.util.Log.d("TransactionViewModel", "Received command: $command")
         val currentList = transactions.value
         val currentIndex = currentList.indexOfFirst { it.transactionId == _selectedTransactionId.value }
 
@@ -156,13 +207,5 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
         }
-    }
-
-    fun connectUsb() = usbManager.connect()
-    fun disconnectUsb() = usbManager.disconnect()
-
-    override fun onCleared() {
-        super.onCleared()
-        usbManager.unregisterReceiver()
     }
 }

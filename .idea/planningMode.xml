@@ -3,8 +3,10 @@
   <component name="PlanningModeManager">
     <option name="approvalStates">
       <map>
+        <entry key="1b2c2a5e-c3cf-4399-8698-ac8e53625294" value="false" />
         <entry key="20260621-011937-26522b9a-32c9-4110-9c7b-89069a0ee6b0" value="true" />
         <entry key="20260621-105955-fb840502-67e2-4096-9dcc-46b90396be47" value="true" />
+        <entry key="8f78d0cd-ad0c-4fe0-abd3-fcd1c11bda84" value="false" />
       </map>
     </option>
   </component>

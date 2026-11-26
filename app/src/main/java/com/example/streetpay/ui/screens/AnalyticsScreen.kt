@@ -19,6 +19,9 @@ fun AnalyticsScreen(
 ) {
     val transactions by viewModel.transactions.collectAsState()
     
+    val currentBalance = transactions.sortedByDescending { it.timestamp }
+        .find { it.balance != null }?.balance
+    
     val totalIn = transactions.sumOf { it.amount }
     val count = transactions.size
     val average = if (count > 0) totalIn / count else 0.0
@@ -40,6 +43,10 @@ fun AnalyticsScreen(
                 .padding(padding)
                 .padding(16.dp)
         ) {
+            AnalyticsCard(
+                label = "Current Balance", 
+                value = if (currentBalance != null) "GHS ${String.format("%.2f", currentBalance)}" else "N/A"
+            )
             AnalyticsCard("Total Cash In", "GHS ${String.format("%.2f", totalIn)}")
             AnalyticsCard("Transaction Count", count.toString())
             AnalyticsCard("Average Value", "GHS ${String.format("%.2f", average)}")

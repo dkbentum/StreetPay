@@ -24,6 +24,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -66,9 +71,6 @@ dependencies {
     // Navigation
     implementation(libs.androidx.navigation.compose)
     
-    // USB Serial
-    implementation(libs.usb.serial.android)
-    
     // Icons
     implementation(libs.androidx.compose.material.icons.extended)
 
@@ -77,6 +79,13 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+
+    // Security & ZXing
+    implementation(libs.androidx.security.crypto)
+    implementation(libs.zxing.core)
+
+    // Embedded web server (Server mode dashboard)
+    implementation(libs.nanohttpd)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
