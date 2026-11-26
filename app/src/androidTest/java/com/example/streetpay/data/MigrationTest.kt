@@ -1,0 +1,75 @@
+package com.example.streetpay.data
+
+import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Checks that upgrading the database keeps existing transactions.
+ * Needs a device or emulator: ./gradlew :app:connectedDebugAndroidTest
+ */
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+
+    private val dbName = "migration-test"
+
+    @get:Rule
+    val helper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        AppDatabase::class.java
+    )
+
+    @Test
+    fun migrate2To3_keepsRowsAndFillsDefaults() {
+        helper.createDatabase(dbName, 2).apply {
+            execSQL(
+                """
+                INSERT INTO transactions
+                  (transactionId, name, amount, reference, transactionType, network, balance, smsBody, timestamp, isSeen)
+                VALUES
+                  ('83782557326', 'MARTIN AFFUL', 1.0, 'A', 'CASH_IN', 'MTN', 180.53, 'body one', 1000, 1),
+                  ('83724298138', 'PRISCILLA', 101.0, NULL, 'CASH_IN', 'MTN', NULL, 'body two', 2000, 0)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(dbName, 3, true, MIGRATION_2_3)
+
+        db.query("SELECT transactionId, suspicious, suspiciousReason, seenAt, updatedAt, origin, isSeen FROM transactions ORDER BY timestamp").use { c ->
+            assertEquals(2, c.count)
+
+            c.moveToFirst()
+            assertEquals("83782557326", c.getString(0))
+            assertEquals(0, c.getInt(1))
+            assertNull(c.getString(2))
+            assertEquals(1000L, c.getLong(3)) // seen rows get seenAt = timestamp
+            assertEquals(0L, c.getLong(4))
+            assertEquals("LOCAL", c.getString(5))
+            assertEquals(1, c.getInt(6))
+
+            c.moveToNext()
+            assertEquals("83724298138", c.getString(0))
+            assertEquals(true, c.isNull(3)) // unseen rows have no seenAt
+        }
+        db.close()
+    }
+
+    @Test
+    fun openLatestWithAllMigrations() {
+        helper.createDatabase(dbName, 2).close()
+        Room.databaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            AppDatabase::class.java,
+            dbName
+        ).addMigrations(*ALL_MIGRATIONS).build().apply {
+            openHelper.writableDatabase.close()
+        }
+    }
+}
