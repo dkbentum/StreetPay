@@ -36,6 +36,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET isSeen = :seen, seenAt = :seenAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setSeen(id: Long, seen: Boolean, seenAt: Long?, updatedAt: Long)
 
+    @Query("DELETE FROM transactions WHERE origin = :origin")
+    suspend fun deleteByOrigin(origin: String)
+
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE transactionId = :transactionId LIMIT 1)")
     suspend fun exists(transactionId: String): Boolean
 

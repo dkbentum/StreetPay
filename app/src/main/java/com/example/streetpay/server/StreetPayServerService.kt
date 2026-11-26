@@ -21,6 +21,7 @@ import com.example.streetpay.MainActivity
 import com.example.streetpay.R
 import com.example.streetpay.data.AppMode
 import com.example.streetpay.data.AppPrefs
+import com.example.streetpay.sync.server.ServerSyncHost
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +60,8 @@ class StreetPayServerService : Service() {
             server = null
             try {
                 server = StreetPayWebServer(this, port).also { it.startServer() }
+                // Secure sync endpoint for the paired Standard phone (next port up).
+                ServerSyncHost.start(this, port)
                 acquireLocks()
                 publish(State(running = true, url = NetworkUtils.dashboardUrl(this, port), port = port))
             } catch (e: Exception) {
@@ -77,6 +80,7 @@ class StreetPayServerService : Service() {
     }
 
     override fun onDestroy() {
+        ServerSyncHost.stop()
         server?.stopServer()
         server = null
         releaseLocks()
@@ -85,6 +89,7 @@ class StreetPayServerService : Service() {
     }
 
     private fun shutdown() {
+        ServerSyncHost.stop()
         server?.stopServer()
         server = null
         releaseLocks()

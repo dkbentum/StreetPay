@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.streetpay.data.AppMode
 import com.example.streetpay.receiver.StreetPayDeviceAdminReceiver
 import com.example.streetpay.server.StreetPayServerService
+import com.example.streetpay.sync.client.StandardSyncService
 
 /** Turns the per-mode behaviour on and off. Called on app start, on mode change and on boot. */
 object AppModeController {
@@ -27,6 +28,8 @@ object AppModeController {
             StreetPayServerService.stop(context)
         }
         KioskManager.setHomeAliasEnabled(context, mode == AppMode.KIOSK)
+        // Standard mode receives from a paired Server phone, but only while paired.
+        if (mode == AppMode.STANDARD) StandardSyncService.startIfNeeded(context) else StandardSyncService.stop(context)
     }
 }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.streetpay.data.AppDatabase
 import com.example.streetpay.data.TransactionDao
 import com.example.streetpay.data.TransactionEntity
+import com.example.streetpay.sync.SyncEvents
 
 /**
  * Single path from an SMS to a stored transaction, shared by the live receiver and the inbox
@@ -30,10 +31,20 @@ object TransactionIngestor {
         }
     }
 
-    /** Stores [body] if it's a new payment. Returns the stored row, or null when nothing was added. */
-    suspend fun ingest(context: Context, body: String, timestamp: Long, address: String): TransactionEntity? {
+    /**
+     * Stores [body] if it's a new payment. Returns the stored row, or null when nothing was added.
+     * [quiet] marks bulk imports so a paired Standard phone doesn't announce them.
+     */
+    suspend fun ingest(
+        context: Context,
+        body: String,
+        timestamp: Long,
+        address: String,
+        quiet: Boolean = false
+    ): TransactionEntity? {
         val tx = classify(body, timestamp, address, SenderPolicy.allowlist(context)) ?: return null
-        return store(AppDatabase.getDatabase(context).transactionDao(), tx)
+        val db = AppDatabase.getDatabase(context)
+        return store(db.transactionDao(), tx)?.also { SyncEvents.recordUpsert(db, it, quiet) }
     }
 
     /**

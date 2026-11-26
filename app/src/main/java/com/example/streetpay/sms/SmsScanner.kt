@@ -39,7 +39,8 @@ object SmsScanner {
                     val body = it.getString(bodyIdx) ?: continue
                     val address = it.getString(addrIdx).orEmpty()
                     val date = it.getLong(dateIdx)
-                    TransactionIngestor.ingest(context, body, date, address)?.let(added::add)
+                    // A full inbox scan is a bulk import: the paired phone should not read these out.
+                    TransactionIngestor.ingest(context, body, date, address, quiet = limit == 0)?.let(added::add)
                 }
             }
             added

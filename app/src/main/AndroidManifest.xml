@@ -63,6 +63,15 @@
         </activity-alias>
 
         <service
+            android:name=".sync.client.StandardSyncService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a secure local-network connection to the merchant's own paired StreetPay server phone so incoming payment confirmations appear on this phone immediately." />
+        </service>
+
+        <service
             android:name=".server.StreetPayServerService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

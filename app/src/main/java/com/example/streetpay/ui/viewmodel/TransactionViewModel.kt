@@ -10,8 +10,13 @@ import com.example.streetpay.data.AppMode
 import com.example.streetpay.data.AppPrefs
 import com.example.streetpay.server.DashboardSessions
 import com.example.streetpay.server.StreetPayServerService
+import com.example.streetpay.sync.PairingPayload
+import com.example.streetpay.sync.client.PairingClient
+import com.example.streetpay.sync.client.StandardSyncManager
+import com.example.streetpay.sync.server.ServerSyncHost
 import com.example.streetpay.tts.TransactionAnnouncer
 import com.example.streetpay.data.TransactionEntity
+import com.example.streetpay.data.TransactionRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -70,8 +75,65 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
         TransactionAnnouncer.announceNow(getApplication(), transaction)
     }
 
+    // ---- Server <-> Standard pairing ----
+
+    sealed class PairingUi {
+        object Idle : PairingUi()
+        object Working : PairingUi()
+        data class Done(val serverName: String) : PairingUi()
+        data class Failed(val message: String) : PairingUi()
+    }
+
+    private val _pairingUi = MutableStateFlow<PairingUi>(PairingUi.Idle)
+    val pairingUi: StateFlow<PairingUi> = _pairingUi.asStateFlow()
+
+    /** Standard mode: connection to the paired Server phone. */
+    val syncStatus: StateFlow<StandardSyncManager.Status> = StandardSyncManager.status
+
+    /** Server mode: the paired Standard phone, whether it's connected, and pending requests. */
+    val pairedDevice: StateFlow<ServerSyncHost.PairedInfo?> = ServerSyncHost.paired
+    val pairedDeviceOnline: StateFlow<Boolean> = ServerSyncHost.online
+    val pendingPairing: StateFlow<ServerSyncHost.PendingApproval?> = ServerSyncHost.pendingApproval
+
+    /** Standard mode: pair with the Server phone from a scanned or pasted pairing code. */
+    fun startPairing(code: String) {
+        val payload = PairingPayload.decode(code)
+        if (payload == null) {
+            _pairingUi.value = PairingUi.Failed("That is not a StreetPay pairing code.")
+            return
+        }
+        _pairingUi.value = PairingUi.Working
+        viewModelScope.launch {
+            _pairingUi.value = when (val result = StandardSyncManager.pair(getApplication(), payload)) {
+                is PairingClient.Result.Paired -> PairingUi.Done(result.serverName)
+                is PairingClient.Result.Failed -> PairingUi.Failed(result.message)
+            }
+        }
+    }
+
+    fun dismissPairingResult() {
+        _pairingUi.value = PairingUi.Idle
+    }
+
+    fun unpairFromServer() = StandardSyncManager.unpair(getApplication())
+
+    /** Server mode: a fresh pairing code for the QR, with its expiry time. */
+    fun newPairingPayload(): Pair<PairingPayload, Long>? =
+        ServerSyncHost.newPairingPayload(getApplication(), _serverPort.value)
+
+    fun cancelPairingCode() = ServerSyncHost.cancelPairingCode()
+
+    fun answerPairingRequest(approved: Boolean) = ServerSyncHost.answerPending(approved)
+
+    fun unpairStandardPhone() = ServerSyncHost.unpair(getApplication())
+
     /** Live status of the Server-mode web dashboard (running, URL, error). */
     val serverState: StateFlow<StreetPayServerService.State> = StreetPayServerService.state
+
+    init {
+        StandardSyncManager.refresh(application)
+        ServerSyncHost.refresh(application)
+    }
 
     private val _selectedTransactionId = MutableStateFlow<String?>(null)
     val selectedTransactionId = _selectedTransactionId.asStateFlow()
@@ -203,15 +265,14 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
 
     /** Suspends until the delete has finished, so a rescan afterwards can't race it. */
     suspend fun clearAllTransactions() {
-        dao.deleteAll()
+        TransactionRepository.clearAll(getApplication())
     }
 
     /** Idempotent: marking an already-seen card seen again changes nothing. */
     fun setSeen(transaction: TransactionEntity, isSeen: Boolean) {
         if (transaction.isSeen == isSeen) return
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            dao.setSeen(transaction.id, isSeen, if (isSeen) now else null, now)
+            TransactionRepository.setSeen(getApplication(), transaction, isSeen)
         }
     }
 

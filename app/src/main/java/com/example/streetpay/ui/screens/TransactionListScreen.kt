@@ -26,6 +26,7 @@ import com.example.streetpay.QrGenerator
 import com.example.streetpay.data.AppMode
 import com.example.streetpay.security.AdminPinStore
 import com.example.streetpay.server.NetworkUtils
+import com.example.streetpay.sync.client.SyncState
 import com.example.streetpay.server.StreetPayServerService
 import com.example.streetpay.ui.viewmodel.TransactionViewModel
 
@@ -41,6 +42,7 @@ fun TransactionListScreen(
     val selectedId by viewModel.selectedTransactionId.collectAsState()
     val appMode by viewModel.appMode.collectAsState()
     val serverState by viewModel.serverState.collectAsState()
+    val syncStatus by viewModel.syncStatus.collectAsState()
 
     // Hidden admin entry: long-press the StreetPay title, enter the admin PIN.
     var showPinDialog by remember { mutableStateOf(false) }
@@ -111,6 +113,11 @@ fun TransactionListScreen(
                     )
                 },
                 actions = {
+                    // Standard mode paired with a Server phone: small connection chip.
+                    if (appMode == AppMode.STANDARD && syncStatus.paired) {
+                        SyncChip(syncStatus.state)
+                        Spacer(Modifier.width(4.dp))
+                    }
                     IconButton(onClick = onNavigateToAnalytics) {
                         Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = "Analytics")
                     }
@@ -206,6 +213,27 @@ private fun ServerStatusCard(state: StreetPayServerService.State) {
                     modifier = Modifier.size(110.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SyncChip(state: SyncState) {
+    val colors = MaterialTheme.colorScheme
+    val (label, color) = when (state) {
+        SyncState.CONNECTED -> "Synced" to colors.primary
+        SyncState.CONNECTING -> "Connecting" to colors.tertiary
+        SyncState.REVOKED -> "Unpaired" to colors.error
+        else -> "Offline" to colors.outline
+    }
+    Surface(shape = CircleShape, color = color.copy(alpha = 0.14f)) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(shape = CircleShape, color = color, modifier = Modifier.size(8.dp)) {}
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = color)
         }
     }
 }

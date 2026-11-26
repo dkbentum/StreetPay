@@ -68,7 +68,8 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     viewModel: TransactionViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onScanPairingCode: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -88,6 +89,14 @@ fun SettingsScreen(
     val speechRate by viewModel.speechRate.collectAsState()
     val speechLanguage by viewModel.speechLanguage.collectAsState()
     val interruptSpeech by viewModel.interruptSpeech.collectAsState()
+    val syncStatus by viewModel.syncStatus.collectAsState()
+    val pairingUi by viewModel.pairingUi.collectAsState()
+    val pairedDevice by viewModel.pairedDevice.collectAsState()
+    val pairedDeviceOnline by viewModel.pairedDeviceOnline.collectAsState()
+    var showPairDialog by remember { mutableStateOf(false) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var confirmUnpairServer by remember { mutableStateOf(false) }
+    var verifyUnpairDevice by remember { mutableStateOf(false) }
     val ttsStatus by TransactionAnnouncer.status.collectAsState()
     val ttsLanguages by TransactionAnnouncer.languages.collectAsState()
     val ttsFallback by TransactionAnnouncer.languageFallback.collectAsState()
@@ -301,6 +310,69 @@ fun SettingsScreen(
         )
     }
 
+    // ---- Pairing dialogs ----
+    if (showPairDialog) {
+        PairPhoneDialog(
+            newPayload = { viewModel.newPairingPayload() },
+            pairedName = pairedDevice?.name,
+            onDismiss = { showPairDialog = false; viewModel.cancelPairingCode() },
+            onCopy = { copyToClipboard(context, "Pairing code", it) }
+        )
+    }
+    if (showPasteDialog) {
+        PastePairingDialog(
+            onSubmit = { showPasteDialog = false; viewModel.startPairing(it) },
+            onDismiss = { showPasteDialog = false }
+        )
+    }
+    when (val ui = pairingUi) {
+        is TransactionViewModel.PairingUi.Working -> AlertDialog(
+            onDismissRequest = {},
+            icon = { CircularProgressIndicator(modifier = Modifier.size(28.dp)) },
+            title = { Text("Waiting for the server phone") },
+            text = { Text("On the server phone, allow this phone and enter the admin PIN.") },
+            confirmButton = {}
+        )
+        is TransactionViewModel.PairingUi.Done -> AlertDialog(
+            onDismissRequest = { viewModel.dismissPairingResult() },
+            icon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
+            title = { Text("Paired") },
+            text = { Text("This phone now receives transactions from ${ui.serverName}.") },
+            confirmButton = { TextButton(onClick = { viewModel.dismissPairingResult() }) { Text("Done") } }
+        )
+        is TransactionViewModel.PairingUi.Failed -> AlertDialog(
+            onDismissRequest = { viewModel.dismissPairingResult() },
+            icon = { Icon(Icons.Default.ErrorOutline, contentDescription = null) },
+            title = { Text("Could not pair") },
+            text = { Text(ui.message) },
+            confirmButton = { TextButton(onClick = { viewModel.dismissPairingResult() }) { Text("OK") } }
+        )
+        TransactionViewModel.PairingUi.Idle -> Unit
+    }
+    if (confirmUnpairServer) {
+        AlertDialog(
+            onDismissRequest = { confirmUnpairServer = false },
+            title = { Text("Unpair from server phone?") },
+            text = { Text("This phone stops receiving transactions. Transactions already received stay here.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmUnpairServer = false; viewModel.unpairFromServer() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Unpair") }
+            },
+            dismissButton = { TextButton(onClick = { confirmUnpairServer = false }) { Text("Cancel") } }
+        )
+    }
+    if (verifyUnpairDevice) {
+        VerifyPinDialog(
+            title = "Unpair ${pairedDevice?.name ?: "phone"}?",
+            message = "It will stop receiving transactions. Enter the admin PIN to confirm.",
+            verify = { AdminPinStore.verify(context, AdminPinStore.Kind.ADMIN, it) },
+            onVerified = { verifyUnpairDevice = false; viewModel.unpairStandardPhone() },
+            onDismiss = { verifyUnpairDevice = false }
+        )
+    }
+
     if (showLanguageDialog) {
         LanguageDialog(
             languages = ttsLanguages,
@@ -409,6 +481,47 @@ fun SettingsScreen(
                                     title = "Runs normally on this phone",
                                     supporting = "No screen lock and no web server. Payments show here as they arrive."
                                 )
+                                SettingsDivider()
+                                if (!syncStatus.paired) {
+                                    SettingsNavRow(
+                                        icon = Icons.Default.QrCodeScanner,
+                                        title = "Connect to a server phone",
+                                        supporting = "Receive transactions from a phone in Server mode",
+                                        onClick = onScanPairingCode
+                                    )
+                                    SettingsDivider()
+                                    SettingsNavRow(
+                                        icon = Icons.Default.ContentPaste,
+                                        title = "Paste pairing code",
+                                        supporting = "If the camera can't scan the code",
+                                        onClick = { showPasteDialog = true }
+                                    )
+                                } else {
+                                    val (statusText, tone) = syncStatusText(syncStatus)
+                                    SettingsRow(
+                                        icon = Icons.Default.Devices,
+                                        title = syncStatus.serverName ?: "Server phone",
+                                        supporting = statusText
+                                    ) {
+                                        StatusPill(
+                                            text = when (syncStatus.state) {
+                                                com.example.streetpay.sync.client.SyncState.CONNECTED -> "Connected"
+                                                com.example.streetpay.sync.client.SyncState.CONNECTING -> "Connecting"
+                                                com.example.streetpay.sync.client.SyncState.REVOKED -> "Removed"
+                                                else -> "Offline"
+                                            },
+                                            tone = tone
+                                        )
+                                    }
+                                    SettingsDivider()
+                                    SettingsRow(
+                                        icon = Icons.Default.LinkOff,
+                                        title = if (syncStatus.state == com.example.streetpay.sync.client.SyncState.REVOKED) "Remove pairing" else "Unpair",
+                                        supporting = "Stop receiving transactions from this server phone",
+                                        destructive = true,
+                                        onClick = { confirmUnpairServer = true }
+                                    )
+                                }
                             }
 
                             AppMode.SERVER -> {
@@ -473,6 +586,40 @@ fun SettingsScreen(
                                         else PinAction.SET_DASHBOARD
                                     }
                                 )
+                                SettingsDivider()
+                                val device = pairedDevice
+                                if (device == null) {
+                                    SettingsNavRow(
+                                        icon = Icons.Default.QrCode2,
+                                        title = "Pair a phone",
+                                        supporting = "Send transactions to one phone in Standard mode",
+                                        enabled = serverState.running,
+                                        onClick = { showPairDialog = true }
+                                    )
+                                } else {
+                                    SettingsRow(
+                                        icon = Icons.Default.Devices,
+                                        title = device.name,
+                                        supporting = when {
+                                            pairedDeviceOnline -> "Connected now"
+                                            device.lastSeenAt > 0 -> "Offline. Last seen ${formatTime(device.lastSeenAt)}"
+                                            else -> "Paired. Not connected yet"
+                                        }
+                                    ) {
+                                        StatusPill(
+                                            text = if (pairedDeviceOnline) "Online" else "Offline",
+                                            tone = if (pairedDeviceOnline) StatusTone.POSITIVE else StatusTone.NEUTRAL
+                                        )
+                                    }
+                                    SettingsDivider()
+                                    SettingsRow(
+                                        icon = Icons.Default.LinkOff,
+                                        title = "Unpair phone",
+                                        supporting = "Needs the admin PIN",
+                                        destructive = true,
+                                        onClick = { verifyUnpairDevice = true }
+                                    )
+                                }
                                 ModeNote("Open the address on a phone or computer on the same Wi-Fi. Leaving Server mode needs the admin PIN.")
                             }
 
@@ -1021,4 +1168,115 @@ private fun LanguageOption(label: String, selected: Boolean, onClick: () -> Unit
         Spacer(Modifier.width(12.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
+}
+
+private fun formatTime(at: Long): String {
+    val sameDay = android.text.format.DateUtils.isToday(at)
+    val pattern = if (sameDay) "h:mm a" else "d MMM, h:mm a"
+    return java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(java.util.Date(at))
+}
+
+private fun syncStatusText(status: com.example.streetpay.sync.client.StandardSyncManager.Status): Pair<String, StatusTone> {
+    val last = if (status.lastSyncAt > 0) " Last synced ${formatTime(status.lastSyncAt)}." else ""
+    return when (status.state) {
+        com.example.streetpay.sync.client.SyncState.CONNECTED -> "Receiving transactions" to StatusTone.POSITIVE
+        com.example.streetpay.sync.client.SyncState.CONNECTING -> "Connecting...$last" to StatusTone.WARNING
+        com.example.streetpay.sync.client.SyncState.REVOKED ->
+            "The server phone removed this pairing. Remove it here, then pair again." to StatusTone.ERROR
+        else -> "Offline. Both phones must be on the same Wi-Fi.$last" to StatusTone.NEUTRAL
+    }
+}
+
+/** Server phone: QR code + copyable text for pairing, valid for 5 minutes, single use. */
+@Composable
+private fun PairPhoneDialog(
+    newPayload: () -> Pair<com.example.streetpay.sync.PairingPayload, Long>?,
+    pairedName: String?,
+    onDismiss: () -> Unit,
+    onCopy: (String) -> Unit
+) {
+    var issued by remember { mutableStateOf(newPayload()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(issued) {
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
+    // Close automatically once a phone has been paired (approved on this phone).
+    LaunchedEffect(pairedName) { if (pairedName != null) onDismiss() }
+
+    val current = issued
+    val text = current?.first?.encode()
+    val secondsLeft = current?.let { ((it.second - now) / 1000).coerceAtLeast(0) } ?: 0
+    val qr = remember(text) { text?.let { runCatching { QrGenerator.generateQrCode(it, 640) }.getOrNull() } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pair a phone") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                if (current == null) {
+                    Text("This phone needs a Wi-Fi address first. Connect it to Wi-Fi or turn on its hotspot.")
+                } else if (secondsLeft == 0L) {
+                    Text("The code has expired.")
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { issued = newPayload() }) { Text("Show a new code") }
+                } else {
+                    Text(
+                        "On the other phone (Standard mode): Settings > Connect to a server phone, then scan.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    if (qr != null) {
+                        Image(
+                            bitmap = qr.asImageBitmap(),
+                            contentDescription = "Pairing QR code",
+                            modifier = Modifier.size(240.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Valid for ${secondsLeft / 60}:${"%02d".format(secondsLeft % 60)} · one use",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { text?.let(onCopy) }) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Copy code as text")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+/** Standard phone: paste the pairing text when scanning isn't possible. */
+@Composable
+private fun PastePairingDialog(onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Paste pairing code") },
+        text = {
+            Column {
+                Text("On the server phone tap \"Copy code as text\" and send it to this phone.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.trim() },
+                    label = { Text("Pairing code") },
+                    singleLine = false,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = text.isNotBlank(), onClick = { onSubmit(text) }) { Text("Pair") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }

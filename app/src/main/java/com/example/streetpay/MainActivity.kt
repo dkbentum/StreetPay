@@ -43,6 +43,8 @@ import com.example.streetpay.alerts.NewPaymentAlerts
 import com.example.streetpay.sms.SmsScanner
 import com.example.streetpay.util.SoundManager
 import com.example.streetpay.ui.screens.AnalyticsScreen
+import com.example.streetpay.ui.screens.PairingApprovalDialog
+import com.example.streetpay.ui.screens.QrScanScreen
 import com.example.streetpay.ui.screens.SettingsScreen
 import com.example.streetpay.ui.screens.TransactionListScreen
 import com.example.streetpay.ui.theme.StreetPayTheme
@@ -167,6 +169,9 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                 }
             }
 
+            // Server mode: another phone asked to pair (needs the admin PIN to allow).
+            PairingApprovalDialog(vm)
+
             NavHost(navController = navController, startDestination = "transactions") {
                 composable("transactions") {
                     // In Kiosk mode Back on the main screen must not close the app.
@@ -181,7 +186,21 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                     AnalyticsScreen(viewModel = vm, onBack = { navController.popBackStack() })
                 }
                 composable("settings") {
-                    SettingsScreen(viewModel = vm, onBack = { navController.popBackStack() })
+                    SettingsScreen(
+                        viewModel = vm,
+                        onBack = { navController.popBackStack() },
+                        onScanPairingCode = { navController.navigate("pair-scan") }
+                    )
+                }
+                composable("pair-scan") {
+                    QrScanScreen(
+                        onScanned = { code ->
+                            navController.popBackStack()
+                            vm.startPairing(code)
+                        },
+                        onBack = { navController.popBackStack() },
+                        onCameraReleased = { restartGestureCameraIfEnabled() }
+                    )
                 }
             }
           }
@@ -222,6 +241,15 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
     override fun onResults(action: String) {
         if (viewModel?.isGestureEnabled?.value == true) {
             viewModel?.handleExternalCommand(action)
+        }
+    }
+
+    /** The QR scanner borrows the camera; give it back to hand-gesture control afterwards. */
+    private fun restartGestureCameraIfEnabled() {
+        if (viewModel?.isGestureEnabled?.value == true &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        ) {
+            startCamera()
         }
     }
 

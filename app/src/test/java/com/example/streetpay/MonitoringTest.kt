@@ -184,6 +184,9 @@ class MonitoringTest {
             rows.replaceAll { if (it.id == transaction.id) transaction else it }
         }
         override suspend fun deleteAll() = rows.clear()
+        override suspend fun deleteByOrigin(origin: String) {
+            rows.removeAll { it.origin == origin }
+        }
         override suspend fun findByTransactionId(transactionId: String) = rows.firstOrNull { it.transactionId == transactionId }
         override suspend fun setSeen(id: Long, seen: Boolean, seenAt: Long?, updatedAt: Long) {
             rows.replaceAll { if (it.id == id) it.copy(isSeen = seen, seenAt = seenAt, updatedAt = updatedAt) else it }

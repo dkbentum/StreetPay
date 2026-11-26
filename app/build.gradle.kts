@@ -93,7 +93,13 @@ dependencies {
     // Embedded web server (Server mode dashboard)
     implementation(libs.nanohttpd)
 
+    // Server <-> Standard sync: WebSocket endpoint (server) and client
+    implementation(libs.nanohttpd.websocket)
+    implementation(libs.okhttp)
+
     testImplementation(libs.junit)
+    // Real org.json for JVM tests (Android's copy is only a stub there)
+    testImplementation(libs.org.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

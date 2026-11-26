@@ -62,6 +62,36 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate3To4_addsSyncEventsAndKeepsTransactions() {
+        helper.createDatabase(dbName, 3).apply {
+            execSQL(
+                "INSERT INTO transactions (transactionId, name, amount, reference, transactionType, network, balance, " +
+                    "smsBody, timestamp, isSeen, suspicious, suspiciousReason, seenAt, updatedAt, origin) " +
+                    "VALUES ('T1', 'KOFI', 5.0, NULL, 'CASH_IN', 'MTN', NULL, 'b', 10, 0, 1, 'Not from an official MoMo sender', NULL, 10, 'LOCAL')"
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(dbName, 4, true, MIGRATION_3_4)
+        db.query("SELECT suspicious, suspiciousReason FROM transactions WHERE transactionId = 'T1'").use { c ->
+            c.moveToFirst()
+            assertEquals(1, c.getInt(0))
+            assertEquals("Not from an official MoMo sender", c.getString(1))
+        }
+        db.execSQL("INSERT INTO sync_events (type, txKey, payload, createdAt) VALUES ('UPSERT', 'MTN:T1', '{}', 1)")
+        db.query("SELECT seq FROM sync_events").use { c ->
+            c.moveToFirst()
+            assertEquals(1L, c.getLong(0))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate2To4_fullChain() {
+        helper.createDatabase(dbName, 2).close()
+        helper.runMigrationsAndValidate(dbName, 4, true, *ALL_MIGRATIONS).close()
+    }
+
+    @Test
     fun openLatestWithAllMigrations() {
         helper.createDatabase(dbName, 2).close()
         Room.databaseBuilder(

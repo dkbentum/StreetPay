@@ -5,9 +5,10 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [TransactionEntity::class], version = 3, exportSchema = true)
+@Database(entities = [TransactionEntity::class, SyncEventEntity::class], version = 4, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
+    abstract fun syncEventDao(): SyncEventDao
 
     companion object {
         const val NAME = "streetpay_database"
