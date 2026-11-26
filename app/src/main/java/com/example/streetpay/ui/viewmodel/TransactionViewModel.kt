@@ -10,6 +10,7 @@ import com.example.streetpay.data.AppMode
 import com.example.streetpay.data.AppPrefs
 import com.example.streetpay.server.DashboardSessions
 import com.example.streetpay.server.StreetPayServerService
+import com.example.streetpay.tts.TransactionAnnouncer
 import com.example.streetpay.data.TransactionEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
@@ -27,6 +28,47 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _serverPort: MutableStateFlow<Int> = MutableStateFlow(AppPrefs.serverPort(application))
     val serverPort: StateFlow<Int> = _serverPort.asStateFlow()
+
+    // ---- Voice announcements ----
+    private val _autoAnnounce = MutableStateFlow(prefs.getBoolean(TransactionAnnouncer.KEY_AUTO, false))
+    val autoAnnounce: StateFlow<Boolean> = _autoAnnounce.asStateFlow()
+
+    private val _speechRate = MutableStateFlow(prefs.getFloat(TransactionAnnouncer.KEY_RATE, 1.0f))
+    val speechRate: StateFlow<Float> = _speechRate.asStateFlow()
+
+    /** BCP-47 tag, or null for the phone's language. */
+    private val _speechLanguage = MutableStateFlow(prefs.getString(TransactionAnnouncer.KEY_LANGUAGE, null))
+    val speechLanguage: StateFlow<String?> = _speechLanguage.asStateFlow()
+
+    private val _interruptSpeech = MutableStateFlow(prefs.getBoolean(TransactionAnnouncer.KEY_INTERRUPT, false))
+    val interruptSpeech: StateFlow<Boolean> = _interruptSpeech.asStateFlow()
+
+    fun setAutoAnnounce(enabled: Boolean) {
+        _autoAnnounce.value = enabled
+        prefs.edit().putBoolean(TransactionAnnouncer.KEY_AUTO, enabled).apply()
+        if (!enabled) TransactionAnnouncer.stop()
+    }
+
+    fun setSpeechRate(rate: Float) {
+        val clamped = rate.coerceIn(0.5f, 2.0f)
+        _speechRate.value = clamped
+        prefs.edit().putFloat(TransactionAnnouncer.KEY_RATE, clamped).apply()
+    }
+
+    fun setSpeechLanguage(tag: String?) {
+        _speechLanguage.value = tag
+        prefs.edit().putString(TransactionAnnouncer.KEY_LANGUAGE, tag).apply()
+    }
+
+    fun setInterruptSpeech(enabled: Boolean) {
+        _interruptSpeech.value = enabled
+        prefs.edit().putBoolean(TransactionAnnouncer.KEY_INTERRUPT, enabled).apply()
+    }
+
+    /** Triple-tap on a card. */
+    fun speak(transaction: TransactionEntity) {
+        TransactionAnnouncer.announceNow(getApplication(), transaction)
+    }
 
     /** Live status of the Server-mode web dashboard (running, URL, error). */
     val serverState: StateFlow<StreetPayServerService.State> = StreetPayServerService.state

@@ -4,12 +4,13 @@ import android.content.Context
 import android.os.SystemClock
 import com.example.streetpay.data.AppPrefs
 import com.example.streetpay.data.TransactionEntity
+import com.example.streetpay.tts.TransactionAnnouncer
 import com.example.streetpay.util.SoundManager
 import com.example.streetpay.util.WakeLockManager
 
 /**
- * What happens when a new transaction is stored: sound and screen wake-up, according to the
- * user's settings. Both the SMS receiver and the in-app inbox observer can report the same
+ * What happens when a new transaction is stored: sound, screen wake-up and (optionally) a spoken
+ * announcement, according to the user's settings. Both the SMS receiver and the in-app inbox observer can report the same
  * payment, so each transaction ID is handled only once per process.
  */
 object NewPaymentAlerts {
@@ -25,10 +26,21 @@ object NewPaymentAlerts {
         return true
     }
 
-    /** [wakeScreen] is false when StreetPay is already on screen (in-app inbox observer). */
-    fun onNewTransaction(context: Context, tx: TransactionEntity, wakeScreen: Boolean = true) {
+    /**
+     * [wakeScreen] is false when StreetPay is already on screen (in-app inbox observer).
+     * [announce] is false for bulk imports (startup scan, refresh), which should never talk.
+     */
+    fun onNewTransaction(
+        context: Context,
+        tx: TransactionEntity,
+        wakeScreen: Boolean = true,
+        announce: Boolean = true
+    ) {
         if (!claim(tx.transactionId)) return
         val prefs = AppPrefs.prefs(context)
+
+        // Spoken announcement (off by default). Suspicious ones are announced as a warning.
+        if (announce) TransactionAnnouncer.announceNew(context, tx)
 
         // Suspicious messages never get the "payment received" sound or wake-up.
         if (tx.suspicious) return

@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,6 +52,7 @@ import com.example.streetpay.mode.KioskManager
 import com.example.streetpay.security.AdminPinStore
 import com.example.streetpay.server.StreetPayServerService
 import com.example.streetpay.sms.SmsScanner
+import com.example.streetpay.tts.TransactionAnnouncer
 import com.example.streetpay.ui.screens.settings.*
 import com.example.streetpay.ui.theme.AirtelTigoBlue
 import com.example.streetpay.ui.theme.MtnYellow
@@ -59,6 +62,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,6 +84,14 @@ fun SettingsScreen(
     val soundName by viewModel.notificationSoundName.collectAsState()
     val serverPort by viewModel.serverPort.collectAsState()
     val serverState by viewModel.serverState.collectAsState()
+    val autoAnnounce by viewModel.autoAnnounce.collectAsState()
+    val speechRate by viewModel.speechRate.collectAsState()
+    val speechLanguage by viewModel.speechLanguage.collectAsState()
+    val interruptSpeech by viewModel.interruptSpeech.collectAsState()
+    val ttsStatus by TransactionAnnouncer.status.collectAsState()
+    val ttsLanguages by TransactionAnnouncer.languages.collectAsState()
+    val ttsFallback by TransactionAnnouncer.languageFallback.collectAsState()
+    LaunchedEffect(Unit) { TransactionAnnouncer.warmUp(context) }
 
     val ringtonePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -181,6 +193,7 @@ fun SettingsScreen(
     var pinAction by remember { mutableStateOf<PinAction?>(null) }
     var showPortDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var isClearing by remember { mutableStateOf(false) }
@@ -285,6 +298,18 @@ fun SettingsScreen(
                 } else false
             },
             onDismiss = { showPortDialog = false }
+        )
+    }
+
+    if (showLanguageDialog) {
+        LanguageDialog(
+            languages = ttsLanguages,
+            selectedTag = speechLanguage,
+            onSelect = { tag ->
+                viewModel.setSpeechLanguage(tag)
+                showLanguageDialog = false
+            },
+            onDismiss = { showLanguageDialog = false }
         )
     }
 
@@ -551,6 +576,68 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleKeepScreenOnEnabled() }
                     )
                 }
+            }
+
+            // Voice announcements
+            val voiceAvailable = ttsStatus != TransactionAnnouncer.Status.UNAVAILABLE
+            SettingsSection(
+                title = "Voice announcements",
+                footer = when {
+                    !voiceAvailable -> "Voice is not available on this phone. Install or turn on a text-to-speech engine in Android settings, then come back."
+                    ttsFallback != null -> "That language is not installed on this phone, so ${ttsFallback!!.displayName} is used."
+                    else -> "Triple-tap any transaction to hear it."
+                }
+            ) {
+                SettingsSwitchRow(
+                    icon = Icons.Default.RecordVoiceOver,
+                    title = "Announce new payments",
+                    supporting = "Read each new payment aloud",
+                    checked = autoAnnounce,
+                    enabled = voiceAvailable,
+                    onCheckedChange = { viewModel.setAutoAnnounce(it) }
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    icon = Icons.Default.Campaign,
+                    title = "Interrupt for new payments",
+                    supporting = "Stop the current announcement when another payment arrives",
+                    checked = interruptSpeech,
+                    enabled = voiceAvailable && autoAnnounce,
+                    onCheckedChange = { viewModel.setInterruptSpeech(it) }
+                )
+                if (ttsLanguages.isNotEmpty()) {
+                    SettingsDivider()
+                    SettingsNavRow(
+                        icon = Icons.Default.Language,
+                        title = "Language",
+                        value = speechLanguage?.let { java.util.Locale.forLanguageTag(it).displayName } ?: "Phone default",
+                        enabled = voiceAvailable,
+                        onClick = { showLanguageDialog = true }
+                    )
+                }
+                SettingsDivider()
+                SettingsRow(
+                    icon = Icons.Default.Speed,
+                    title = "Speed",
+                    supporting = speedLabel(speechRate),
+                    enabled = voiceAvailable
+                )
+                Slider(
+                    value = speechRate,
+                    onValueChange = { viewModel.setSpeechRate((it * 4).roundToInt() / 4f) },
+                    valueRange = 0.5f..2.0f,
+                    steps = 5,
+                    enabled = voiceAvailable,
+                    modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp)
+                )
+                SettingsDivider()
+                SettingsNavRow(
+                    icon = Icons.AutoMirrored.Filled.VolumeUp,
+                    title = "Test voice",
+                    supporting = "Play a sample announcement",
+                    enabled = voiceAvailable,
+                    onClick = { TransactionAnnouncer.speakTest(context) }
+                )
             }
 
             // 5. Controls
@@ -890,4 +977,48 @@ private fun appBuild(context: Context): String {
     val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
     val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
     return "$code · ${if (debuggable) "Debug" else "Release"}"
+}
+
+private fun speedLabel(rate: Float): String = when {
+    rate < 0.8f -> "Slow (${"%.2f".format(java.util.Locale.US, rate)}x)"
+    rate > 1.2f -> "Fast (${"%.2f".format(java.util.Locale.US, rate)}x)"
+    else -> "Normal (${"%.2f".format(java.util.Locale.US, rate)}x)"
+}
+
+@Composable
+private fun LanguageDialog(
+    languages: List<java.util.Locale>,
+    selectedTag: String?,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Voice language") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                LanguageOption("Phone default", selected = selectedTag == null) { onSelect(null) }
+                languages.forEach { locale ->
+                    val tag = locale.toLanguageTag()
+                    LanguageOption(locale.displayName, selected = selectedTag == tag) { onSelect(tag) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
+private fun LanguageOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }

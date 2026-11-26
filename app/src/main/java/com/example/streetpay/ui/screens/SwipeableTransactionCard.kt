@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.streetpay.data.TransactionEntity
+import com.example.streetpay.tts.TapCounter
 import com.example.streetpay.ui.gestures.DoubleSwipeDetector
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -30,13 +32,15 @@ import kotlin.math.roundToInt
 /**
  * Card interactions:
  *  - swipe sideways twice within 3 seconds: mark as seen (never un-sees);
- *  - long-press: menu with "Mark as unseen" / "Mark as seen".
+ *  - triple-tap (3 taps within 0.6 s): read the transaction aloud;
+ *  - long-press: menu with "Mark as unseen" / "Mark as seen" and "Read aloud".
  */
 @Composable
 fun SwipeableTransactionCard(
     transaction: TransactionEntity,
     isSelected: Boolean,
-    onSetSeen: (TransactionEntity, Boolean) -> Unit
+    onSetSeen: (TransactionEntity, Boolean) -> Unit,
+    onSpeak: (TransactionEntity) -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
@@ -44,6 +48,7 @@ fun SwipeableTransactionCard(
     val swipeThreshold = screenWidthPx * 0.3f
     val swipeDetector = remember(transaction.id) { DoubleSwipeDetector() }
     var menuOpen by remember { mutableStateOf(false) }
+    val tapCounter = remember(transaction.id) { TapCounter() }
 
     Box(
         modifier = Modifier
@@ -69,7 +74,8 @@ fun SwipeableTransactionCard(
         TransactionCard(
             transaction = transaction,
             isSelected = isSelected,
-            onLongPress = { menuOpen = true }
+            onLongPress = { menuOpen = true },
+            onTap = { if (tapCounter.onTap(SystemClock.elapsedRealtime())) onSpeak(transaction) }
         )
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             if (transaction.isSeen) {
@@ -85,6 +91,11 @@ fun SwipeableTransactionCard(
                     onClick = { menuOpen = false; onSetSeen(transaction, true) }
                 )
             }
+            DropdownMenuItem(
+                text = { Text("Read aloud") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null) },
+                onClick = { menuOpen = false; onSpeak(transaction) }
+            )
         }
     }
 }

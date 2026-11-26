@@ -139,7 +139,8 @@ fun TransactionListScreen(
                 SwipeableTransactionCard(
                     transaction = transaction,
                     isSelected = transaction.transactionId == selectedId,
-                    onSetSeen = { tx, seen -> viewModel.setSeen(tx, seen) }
+                    onSetSeen = { tx, seen -> viewModel.setSeen(tx, seen) },
+                    onSpeak = { viewModel.speak(it) }
                 )
             }
         }

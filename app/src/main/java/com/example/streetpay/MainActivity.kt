@@ -160,6 +160,7 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                     )
                 )
                 // Also scan on startup in case permissions were already granted
+                // Startup import of older messages: one sound at most, never spoken.
                 val found = SmsScanner.scanInbox(this@MainActivity)
                 if (found.any { !it.suspicious } && vm.isSoundEnabled.value) {
                     SoundManager.playNotificationSound(this@MainActivity, vm.notificationSoundUri.value)
