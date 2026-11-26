@@ -39,6 +39,7 @@ import com.example.streetpay.data.AppPrefs
 import com.example.streetpay.gesture.GestureRecognizerHelper
 import com.example.streetpay.mode.AppModeController
 import com.example.streetpay.mode.KioskManager
+import com.example.streetpay.alerts.NewPaymentAlerts
 import com.example.streetpay.sms.SmsScanner
 import com.example.streetpay.util.SoundManager
 import com.example.streetpay.ui.screens.AnalyticsScreen
@@ -68,13 +69,9 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
             override fun onChange(selfChange: Boolean) {
                 lifecycleScope.launch {
                     // Quick scan of last 5 messages when a change is detected
-                    val newFound = SmsScanner.scanInbox(this@MainActivity, limit = 5)
-                    if (newFound && viewModel?.isSoundEnabled?.value == true) {
-                        SoundManager.playNotificationSound(
-                            this@MainActivity, 
-                            viewModel?.notificationSoundUri?.value
-                        )
-                    }
+                    val added = SmsScanner.scanInbox(this@MainActivity, limit = 5)
+                    // Alerts are de-duplicated, so a payment the SMS receiver already handled stays quiet.
+                    added.forEach { NewPaymentAlerts.onNewTransaction(this@MainActivity, it, wakeScreen = false) }
                 }
             }
         }
@@ -164,7 +161,7 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                 )
                 // Also scan on startup in case permissions were already granted
                 val found = SmsScanner.scanInbox(this@MainActivity)
-                if (found && vm.isSoundEnabled.value) {
+                if (found.any { !it.suspicious } && vm.isSoundEnabled.value) {
                     SoundManager.playNotificationSound(this@MainActivity, vm.notificationSoundUri.value)
                 }
             }

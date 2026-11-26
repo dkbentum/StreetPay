@@ -164,17 +164,18 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
         dao.deleteAll()
     }
 
-    fun toggleSeen(transaction: TransactionEntity) {
+    /** Idempotent: marking an already-seen card seen again changes nothing. */
+    fun setSeen(transaction: TransactionEntity, isSeen: Boolean) {
+        if (transaction.isSeen == isSeen) return
         viewModelScope.launch {
-            dao.update(transaction.copy(isSeen = !transaction.isSeen))
+            val now = System.currentTimeMillis()
+            dao.setSeen(transaction.id, isSeen, if (isSeen) now else null, now)
         }
     }
 
-    fun setSeen(transaction: TransactionEntity, isSeen: Boolean) {
-        viewModelScope.launch {
-            dao.update(transaction.copy(isSeen = isSeen))
-        }
-    }
+    fun markSeen(transaction: TransactionEntity) = setSeen(transaction, true)
+
+    fun markUnseen(transaction: TransactionEntity) = setSeen(transaction, false)
 
     fun handleExternalCommand(command: String) {
         android.util.Log.d("TransactionViewModel", "Received command: $command")

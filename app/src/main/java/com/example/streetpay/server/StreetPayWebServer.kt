@@ -169,6 +169,7 @@ class StreetPayWebServer(
                     .put("network", tx.network)
                     .put("balance", tx.balance ?: JSONObject.NULL)
                     .put("isSeen", tx.isSeen)
+                    .put("suspicious", tx.suspicious)
             )
         }
         return json(Response.Status.OK, array.toString())
@@ -297,6 +298,7 @@ class StreetPayWebServer(
                 .amount { font-weight: 700; color: #34d399; font-variant-numeric: tabular-nums; }
                 .mono { font-family: ui-monospace, monospace; font-size: 0.85rem; }
                 .empty { text-align: center; color: var(--muted); }
+                .suspicious { color: #f87171; font-size: 0.8rem; font-weight: 700; }
               </style>
             </head>
             <body>
@@ -373,7 +375,7 @@ class StreetPayWebServer(
                 }
                 list.forEach(function (tx) {
                   var amount = typeof tx.amount === 'number' ? tx.amount : 0;
-                  total += amount;
+                  if (!tx.suspicious) total += amount;
                   var tr = document.createElement('tr');
                   tr.appendChild(cell(new Date(tx.timestamp).toLocaleString()));
                   var netTd = document.createElement('td');
@@ -387,6 +389,13 @@ class StreetPayWebServer(
                   var strong = document.createElement('strong');
                   strong.textContent = tx.name || 'Unknown';
                   nameTd.appendChild(strong);
+                  if (tx.suspicious) {
+                    var warn = document.createElement('span');
+                    warn.className = 'suspicious';
+                    warn.textContent = 'Suspicious: not from MoMo';
+                    nameTd.appendChild(document.createElement('br'));
+                    nameTd.appendChild(warn);
+                  }
                   tr.appendChild(nameTd);
                   tr.appendChild(cell('GHS ' + amount.toFixed(2), 'amount'));
                   tr.appendChild(cell(tx.reference || '-'));

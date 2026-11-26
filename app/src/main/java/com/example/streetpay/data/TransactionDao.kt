@@ -29,6 +29,13 @@ interface TransactionDao {
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()
 
+    @Query("SELECT * FROM transactions WHERE transactionId = :transactionId LIMIT 1")
+    suspend fun findByTransactionId(transactionId: String): TransactionEntity?
+
+    /** Atomic seen/unseen change, so quick repeated gestures can't overwrite each other. */
+    @Query("UPDATE transactions SET isSeen = :seen, seenAt = :seenAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setSeen(id: Long, seen: Boolean, seenAt: Long?, updatedAt: Long)
+
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE transactionId = :transactionId LIMIT 1)")
     suspend fun exists(transactionId: String): Boolean
 

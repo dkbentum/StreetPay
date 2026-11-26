@@ -17,7 +17,9 @@ fun AnalyticsScreen(
     viewModel: TransactionViewModel,
     onBack: () -> Unit
 ) {
-    val transactions by viewModel.transactions.collectAsState()
+    val allTransactions by viewModel.transactions.collectAsState()
+    // Suspicious messages (not from an official MoMo sender) never count as income.
+    val transactions = allTransactions.filter { !it.suspicious }
     
     val currentBalance = transactions.sortedByDescending { it.timestamp }
         .find { it.balance != null }?.balance

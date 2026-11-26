@@ -31,7 +31,15 @@ object SmsParser {
         Pattern.CASE_INSENSITIVE
     )
 
-    fun parse(smsBody: String, timestamp: Long, address: String): TransactionEntity? {
+    /**
+     * Parses a MoMo payment SMS. Returns null when the text is not a supported payment message,
+     * the transaction ID looks malformed, or the amount is not above zero.
+     * Sender checks are not done here; see [SenderPolicy] / [TransactionIngestor].
+     */
+    fun parse(smsBody: String, timestamp: Long, address: String): TransactionEntity? =
+        parseFormats(smsBody, timestamp, address)?.takeIf { it.amount > 0.0 }
+
+    private fun parseFormats(smsBody: String, timestamp: Long, address: String): TransactionEntity? {
         val network = detectNetwork(address, smsBody) ?: "MTN"
         
         // 1. Try Telecel Pattern

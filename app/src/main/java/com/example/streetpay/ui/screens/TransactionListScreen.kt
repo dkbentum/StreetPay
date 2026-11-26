@@ -139,8 +139,7 @@ fun TransactionListScreen(
                 SwipeableTransactionCard(
                     transaction = transaction,
                     isSelected = transaction.transactionId == selectedId,
-                    onMarkSeen = { viewModel.toggleSeen(it) },
-                    onDoubleClick = { viewModel.toggleSeen(transaction) }
+                    onSetSeen = { tx, seen -> viewModel.setSeen(tx, seen) }
                 )
             }
         }

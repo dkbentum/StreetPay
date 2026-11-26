@@ -5,40 +5,45 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import android.util.Log
-import com.example.streetpay.data.AppDatabase
-import com.example.streetpay.util.WakeLockManager
+import com.example.streetpay.alerts.NewPaymentAlerts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class SmsReceiver : BroadcastReceiver() {
-    private val scope = CoroutineScope(Dispatchers.IO)
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Telephony.Sms.Intents.SMS_RECEIVED_ACTION) {
-            val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
-            for (sms in messages) {
-                val body = sms.displayMessageBody
-                val address = sms.displayOriginatingAddress
-                val timestamp = sms.timestampMillis
-                
-                val transaction = SmsParser.parse(body, timestamp, address)
-                if (transaction != null) {
-                    scope.launch {
-                        val db = AppDatabase.getDatabase(context)
-                        if (!db.transactionDao().exists(transaction.transactionId)) {
-                            db.transactionDao().insert(transaction)
-                            Log.d("SmsReceiver", "Inserted transaction: ${transaction.transactionId}")
-                            
-                            // Wake up screen if setting enabled
-                            val prefs = context.getSharedPreferences("streetpay_settings", Context.MODE_PRIVATE)
-                            if (prefs.getBoolean("wake_up_enabled", true)) {
-                                WakeLockManager.wakeUpScreen(context)
-                            }
-                        }
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+
+        val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent).orEmpty().mapNotNull { sms ->
+            val body = sms?.displayMessageBody ?: return@mapNotNull null
+            SmsPart(sms.displayOriginatingAddress.orEmpty(), body, sms.timestampMillis)
+        }
+        if (parts.isEmpty()) return
+
+        // Keep the process alive until the database write has finished.
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        scope.launch {
+            try {
+                for (message in SmsAssembler.join(parts)) {
+                    val stored = TransactionIngestor.ingest(appContext, message.body, message.timestamp, message.address)
+                    if (stored != null) {
+                        Log.d(TAG, "Stored transaction ${stored.transactionId} (suspicious=${stored.suspicious})")
+                        NewPaymentAlerts.onNewTransaction(appContext, stored)
                     }
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to process incoming SMS", e)
+            } finally {
+                pending.finish()
             }
         }
+    }
+
+    companion object {
+        private const val TAG = "SmsReceiver"
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
