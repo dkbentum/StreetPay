@@ -20,3 +20,7 @@ local.properties
 
 # Firebase config (project-specific, kept private)
 /app/google-services.json
+
+# Node packages for the Firestore rules tests
+/firebase/rules-test/node_modules/
+/firebase/**/*.log
