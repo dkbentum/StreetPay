@@ -154,8 +154,8 @@ object StandardSyncManager {
     fun reconnectNow() = client?.reconnectNow()
 
     /** Answer to the Server phone's approval request. False if not connected (it then expires there). */
-    fun sendApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean): Boolean =
-        client?.sendApprovalResponse(requestId, runId, nonce, approved) == true
+    fun sendApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean, serverPin: String? = null): Boolean =
+        client?.sendApprovalResponse(requestId, runId, nonce, approved, serverPin) == true
 
     // ---- local changes that must reach the server ----
 

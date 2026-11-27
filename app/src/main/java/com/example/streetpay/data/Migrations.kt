@@ -11,6 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  v4: adds the sync_events change log for Server -> Standard sync. No existing data changes.
  *  v5: adds contacts (saved recipients / trusted agents), action_runs and authorizations.
  *      New tables only; existing data is untouched.
+ *  v6: adds trustees, trustee_alerts and safety_audit (limits and trustees). New tables only.
  */
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -64,4 +65,33 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `trustees` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `phone` TEXT NOT NULL, `relationship` TEXT, " +
+                "`notifyOnOverLimit` INTEGER NOT NULL DEFAULT 1, `notifyOnBackBoxMatch` INTEGER NOT NULL DEFAULT 1, " +
+                "`active` INTEGER NOT NULL DEFAULT 1, `createdAt` INTEGER NOT NULL DEFAULT 0, " +
+                "`updatedAt` INTEGER NOT NULL DEFAULT 0)"
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_trustees_phone` ON `trustees` (`phone`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `trustee_alerts` (`id` TEXT NOT NULL, `trusteeId` INTEGER NOT NULL, " +
+                "`runId` TEXT, `eventType` TEXT NOT NULL, `phone` TEXT NOT NULL, `message` TEXT NOT NULL, " +
+                "`channel` TEXT NOT NULL, `status` TEXT NOT NULL, `attempts` INTEGER NOT NULL DEFAULT 0, " +
+                "`lastError` TEXT, `createdAt` INTEGER NOT NULL DEFAULT 0, `updatedAt` INTEGER NOT NULL DEFAULT 0, " +
+                "PRIMARY KEY(`id`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_trustee_alerts_runId` ON `trustee_alerts` (`runId`)")
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_trustee_alerts_trusteeId_runId_eventType` " +
+                "ON `trustee_alerts` (`trusteeId`, `runId`, `eventType`)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `safety_audit` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`at` INTEGER NOT NULL DEFAULT 0, `change` TEXT NOT NULL, `confirmedBy` TEXT NOT NULL)"
+        )
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)

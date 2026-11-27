@@ -329,7 +329,7 @@ class SyncTest {
         }
 
         val approvalAnswers = java.util.concurrent.CopyOnWriteArrayList<List<Any>>()
-        override fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean) {
+        override fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean, pin: String?) {
             approvalAnswers += listOf(requestId, runId, nonce, approved)
         }
 

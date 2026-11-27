@@ -97,6 +97,9 @@ dependencies {
     implementation(libs.nanohttpd.websocket)
     implementation(libs.okhttp)
 
+    // Retries for trustee SMS alerts
+    implementation(libs.androidx.work.runtime.ktx)
+
     testImplementation(libs.junit)
     // Real org.json for JVM tests (Android's copy is only a stub there)
     testImplementation(libs.org.json)

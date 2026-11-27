@@ -99,9 +99,24 @@ class MigrationTest {
     }
 
     @Test
-    fun migrate2To5_fullChain() {
+    fun migrate5To6_addsTrusteeTables() {
+        helper.createDatabase(dbName, 5).close()
+        val db = helper.runMigrationsAndValidate(dbName, 6, true, MIGRATION_5_6)
+        db.execSQL("INSERT INTO trustees (name, phone) VALUES ('Ama', '0241234567')")
+        db.execSQL("INSERT INTO trustee_alerts (id, trusteeId, runId, eventType, phone, message, channel, status) " +
+            "VALUES ('a1', 1, 'r1', 'OVER_LIMIT', '0241234567', 'm', 'SMS_AUTOMATIC', 'PENDING')")
+        val duplicate = runCatching {
+            db.execSQL("INSERT INTO trustee_alerts (id, trusteeId, runId, eventType, phone, message, channel, status) " +
+                "VALUES ('a2', 1, 'r1', 'OVER_LIMIT', '0241234567', 'm', 'SMS_AUTOMATIC', 'PENDING')")
+        }
+        assertEquals(true, duplicate.isFailure) // one alert per trustee, run and event
+        db.close()
+    }
+
+    @Test
+    fun migrate2To6_fullChain() {
         helper.createDatabase(dbName, 2).close()
-        helper.runMigrationsAndValidate(dbName, 5, true, *ALL_MIGRATIONS).close()
+        helper.runMigrationsAndValidate(dbName, 6, true, *ALL_MIGRATIONS).close()
     }
 
     @Test

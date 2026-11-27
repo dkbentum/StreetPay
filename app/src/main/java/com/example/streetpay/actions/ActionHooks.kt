@@ -1,29 +1,48 @@
 package com.example.streetpay.actions
 
+import android.content.Context
+import com.example.streetpay.data.AppMode
+import com.example.streetpay.safety.LimitDecision
+import com.example.streetpay.safety.LimitRules
+import com.example.streetpay.safety.SafetySettings
+
 /**
- * Safety checks run on every action BEFORE anyone is asked to approve it. A blocked check stops
- * the run with a reason. Later phases plug in here; today both checks always pass.
+ * Safety checks run on every action BEFORE anyone is asked to approve it, and again right before
+ * execution. A Block stops the run; an Escalate adds an extra step to the approval.
  */
 interface PreflightCheck {
     val name: String
-    suspend fun check(run: ActionRunEntity): PreflightResult
+    suspend fun check(context: Context, run: ActionRunEntity): PreflightResult
 }
 
 sealed class PreflightResult {
     object Pass : PreflightResult()
     data class Block(val reason: String) : PreflightResult()
+    /** Over the limit, but the policy allows continuing with an extra step. */
+    data class Escalate(val decision: LimitDecision.OverLimit) : PreflightResult()
 }
 
-/** Phase 6: per-transaction amount limit (and trustee notification). Not configured yet: passes. */
+/** Per-transaction limit (Phase 6). Daily / cumulative limits would be a separate check. */
 object LimitCheck : PreflightCheck {
     override val name = "Transaction limit"
-    override suspend fun check(run: ActionRunEntity): PreflightResult = PreflightResult.Pass // TODO(Phase 6)
+
+    override suspend fun check(context: Context, run: ActionRunEntity): PreflightResult {
+        val state = SafetySettings.load(context)
+        if (state.damaged) {
+            return PreflightResult.Block("Safety settings couldn't be read. Open Settings > Limits & trustees.")
+        }
+        return when (val d = LimitRules.evaluate(state.limits, run.actionId, run.amountPesewas, AppMode.fromName(run.mode))) {
+            LimitDecision.WithinLimit -> PreflightResult.Pass
+            is LimitDecision.OverLimit.Blocked -> PreflightResult.Escalate(d) // blocked after trustees are alerted
+            is LimitDecision.OverLimit -> PreflightResult.Escalate(d)
+        }
+    }
 }
 
 /** Phase 7: Back Box fraud-list lookup of the destination number. Not available yet: passes. */
 object BackBoxCheck : PreflightCheck {
     override val name = "Back Box"
-    override suspend fun check(run: ActionRunEntity): PreflightResult = PreflightResult.Pass // TODO(Phase 7)
+    override suspend fun check(context: Context, run: ActionRunEntity): PreflightResult = PreflightResult.Pass // TODO(Phase 7)
 }
 
 /**

@@ -53,7 +53,7 @@ interface SyncServerBackend {
     /** Bumped whenever a new sync event is stored, so live connections wake up. */
     val changes: StateFlow<Long>
     /** The paired phone answered an approval request (still to be verified by the caller). */
-    fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean) {}
+    fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean, pin: String?) {}
     /** The paired phone's connection ended (pending approvals must not wait for it). */
     fun onPairedDeviceDisconnected() {}
 }
@@ -233,7 +233,8 @@ class SyncServer(
                     requestId = msg.optString("requestId"),
                     runId = msg.optString("runId"),
                     nonce = msg.optString("nonce"),
-                    approved = msg.optString("decision") == "APPROVED"
+                    approved = msg.optString("decision") == "APPROVED",
+                    pin = msg.optString("pin").takeIf { it.isNotBlank() }
                 )
                 SyncProtocol.UNPAIR -> {
                     backend.removePairedDevice()

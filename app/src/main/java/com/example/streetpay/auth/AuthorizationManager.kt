@@ -7,6 +7,7 @@ import com.example.streetpay.actions.ActionRunEntity
 import com.example.streetpay.actions.Validation
 import com.example.streetpay.data.AppDatabase
 import com.example.streetpay.data.AppMode
+import com.example.streetpay.security.AdminPinStore
 import com.example.streetpay.sync.SyncProtocol
 import com.example.streetpay.sync.client.StandardSyncManager
 import com.example.streetpay.sync.server.ServerSyncHost
@@ -37,8 +38,26 @@ object AuthorizationManager {
     const val REASON_NOT_CONNECTED = "Paired phone not connected"
     const val REASON_DISCONNECTED = "Paired phone disconnected before answering"
 
-    /** What the approving person must do to approve. */
-    enum class Requirement { APPROVE_OR_SCREEN_LOCK, ADMIN_PIN, SCREEN_LOCK_OR_ADMIN_PIN }
+    const val CHECKPOINT_OVER_LIMIT = "OVER_LIMIT"
+    const val REASON_WRONG_PIN = "Wrong admin PIN"
+
+    /**
+     * What the approving person must do to approve.
+     * SERVER_ADMIN_PIN: on the paired phone, the Server phone's admin PIN is typed in and checked
+     * by the Server phone (used for over-limit actions started in Server mode).
+     */
+    enum class Requirement { APPROVE_OR_SCREEN_LOCK, ADMIN_PIN, SCREEN_LOCK_OR_ADMIN_PIN, SERVER_ADMIN_PIN }
+
+    /** Extra conditions for one approval (over-limit steps). */
+    data class Options(
+        val requireAdminPin: Boolean = false,
+        /** Server mode: ask for the Server phone's admin PIN on the paired phone with this approval. */
+        val serverPinOnPairedPhone: Boolean = false,
+        /** Warning shown above the details, e.g. "Over your limit of GHS 200.00". */
+        val warning: String? = null,
+        /** The person must tick "I understand" before Approve works. */
+        val requireAcknowledgement: Boolean = false
+    )
 
     data class Summary(
         val actionTitle: String,
@@ -60,7 +79,9 @@ object AuthorizationManager {
         val expiresAt: Long,
         val requirement: Requirement,
         /** True on the Standard phone when the Server phone is asking. */
-        val remote: Boolean
+        val remote: Boolean,
+        val warning: String? = null,
+        val requireAcknowledgement: Boolean = false
     )
 
     data class Outcome(val result: DecideResult, val reason: String?)
@@ -71,6 +92,8 @@ object AuthorizationManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val waiters = ConcurrentHashMap<String, CompletableDeferred<Outcome>>()
     private val pairedRequests = ConcurrentHashMap.newKeySet<String>()
+    /** Paired-phone requests whose approval must carry this phone's admin PIN. */
+    private val needsServerPin = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile private var core: AuthorizationCore? = null
 
@@ -88,11 +111,17 @@ object AuthorizationManager {
     )
 
     /** Asks for approval of [run] and waits for the answer (or the 90-second expiry). */
-    suspend fun authorize(context: Context, action: ActionDefinition, run: ActionRunEntity): Outcome {
+    suspend fun authorize(
+        context: Context,
+        action: ActionDefinition,
+        run: ActionRunEntity,
+        checkpoint: String = CHECKPOINT_BEFORE_START,
+        options: Options = Options()
+    ): Outcome {
         val mode = AppMode.fromName(run.mode)
         val channel = if (mode == AppMode.SERVER) AuthChannel.PAIRED_DEVICE else AuthChannel.LOCAL
         val core = core(context)
-        val auth = core.create(run.id, CHECKPOINT_BEFORE_START, channel, TTL_MS)
+        val auth = core.create(run.id, checkpoint, channel, TTL_MS)
         val waiter = CompletableDeferred<Outcome>()
         waiters[auth.id] = waiter
         val summary = summaryFor(action, run)
@@ -100,7 +129,8 @@ object AuthorizationManager {
         try {
             if (channel == AuthChannel.PAIRED_DEVICE) {
                 pairedRequests += auth.id
-                val sent = ServerSyncHost.sendToPairedDevice(approvalRequestMessage(auth, summary))
+                if (options.serverPinOnPairedPhone) needsServerPin += auth.id
+                val sent = ServerSyncHost.sendToPairedDevice(approvalRequestMessage(auth, summary, options))
                 if (!sent) {
                     core.reject(auth.id, REASON_NOT_CONNECTED)
                     return Outcome(DecideResult.REJECTED, REASON_NOT_CONNECTED)
@@ -112,8 +142,11 @@ object AuthorizationManager {
                     nonce = auth.nonce,
                     summary = summary,
                     expiresAt = auth.expiresAt,
-                    requirement = if (mode == AppMode.KIOSK) Requirement.ADMIN_PIN else Requirement.APPROVE_OR_SCREEN_LOCK,
-                    remote = false
+                    requirement = if (mode == AppMode.KIOSK || options.requireAdminPin) Requirement.ADMIN_PIN
+                    else Requirement.APPROVE_OR_SCREEN_LOCK,
+                    remote = false,
+                    warning = options.warning,
+                    requireAcknowledgement = options.requireAcknowledgement
                 )
             }
 
@@ -124,15 +157,16 @@ object AuthorizationManager {
         } finally {
             waiters.remove(auth.id)
             pairedRequests.remove(auth.id)
+            needsServerPin.remove(auth.id)
             if (_prompt.value?.requestId == auth.id) _prompt.value = null
         }
     }
 
     // ---- answers on this phone (Standard / Kiosk) ----
 
-    fun answerLocal(context: Context, prompt: Prompt, approved: Boolean, by: String) {
+    fun answerLocal(context: Context, prompt: Prompt, approved: Boolean, by: String, serverPin: String? = null) {
         if (prompt.remote) {
-            answerRemote(context, prompt, approved)
+            answerRemote(context, prompt, approved, serverPin)
             return
         }
         _prompt.value = null
@@ -144,16 +178,28 @@ object AuthorizationManager {
 
     // ---- Server phone: answer received from the paired phone ----
 
-    fun onPairedResponse(context: Context, requestId: String, runId: String, nonce: String, approved: Boolean) {
+    fun onPairedResponse(context: Context, requestId: String, runId: String, nonce: String, approved: Boolean, pin: String? = null) {
         if (requestId !in pairedRequests) {
             Log.w(TAG, "Ignored an approval answer for an unknown or finished request")
             return
         }
         scope.launch {
-            when (val result = core(context).decide(requestId, runId, nonce, approved, "paired phone")) {
+            val pinNeeded = requestId in needsServerPin
+            val pinOk = !pinNeeded || (pin != null && AdminPinStore.isValidFormat(pin) &&
+                AdminPinStore.verify(context, AdminPinStore.Kind.ADMIN, pin))
+            val effective = ApprovalRules.effectiveApproval(approved, pinNeeded, pinOk)
+            val by = if (approved && !effective) "paired phone (wrong admin PIN)" else "paired phone"
+            when (val result = core(context).decide(requestId, runId, nonce, effective, by)) {
                 DecideResult.APPROVED, DecideResult.REJECTED, DecideResult.EXPIRED ->
                     waiters[requestId]?.complete(
-                        Outcome(result, if (result == DecideResult.REJECTED) "Rejected on the paired phone" else null)
+                        Outcome(
+                            result,
+                            when {
+                                result != DecideResult.REJECTED -> null
+                                approved && !effective -> REASON_WRONG_PIN
+                                else -> "Rejected on the paired phone"
+                            }
+                        )
                     )
                 // A mismatched or repeated answer changes nothing; the request keeps waiting or expires.
                 else -> Log.w(TAG, "Refused an approval answer: $result")
@@ -179,6 +225,7 @@ object AuthorizationManager {
         val nonce = request.optString("nonce")
         if (requestId.isBlank() || runId.isBlank() || nonce.isBlank()) return
         val ttl = request.optLong("ttlMs", TTL_MS).coerceIn(5_000, TTL_MS)
+        val needsPin = request.optBoolean("needsServerPin", false)
         _prompt.value = Prompt(
             requestId = requestId,
             runId = runId,
@@ -192,14 +239,16 @@ object AuthorizationManager {
                 extra = request.optString("extra").takeIf { it.isNotBlank() }
             ),
             expiresAt = System.currentTimeMillis() + ttl,
-            requirement = Requirement.SCREEN_LOCK_OR_ADMIN_PIN,
-            remote = true
+            requirement = if (needsPin) Requirement.SERVER_ADMIN_PIN else Requirement.SCREEN_LOCK_OR_ADMIN_PIN,
+            remote = true,
+            warning = request.optString("warning").takeIf { it.isNotBlank() },
+            requireAcknowledgement = request.optBoolean("requireAck", false)
         )
     }
 
-    private fun answerRemote(context: Context, prompt: Prompt, approved: Boolean) {
+    private fun answerRemote(context: Context, prompt: Prompt, approved: Boolean, serverPin: String?) {
         _prompt.value = null
-        StandardSyncManager.sendApprovalResponse(prompt.requestId, prompt.runId, prompt.nonce, approved)
+        StandardSyncManager.sendApprovalResponse(prompt.requestId, prompt.runId, prompt.nonce, approved, serverPin)
     }
 
     /** The prompt's time ran out on screen without an answer. */
@@ -207,7 +256,7 @@ object AuthorizationManager {
         if (_prompt.value?.requestId == prompt.requestId) _prompt.value = null
     }
 
-    private fun approvalRequestMessage(auth: AuthorizationEntity, summary: Summary) =
+    private fun approvalRequestMessage(auth: AuthorizationEntity, summary: Summary, options: Options) =
         SyncProtocol.message(SyncProtocol.APPROVAL_REQUEST) {
             put("requestId", auth.id)
             put("runId", auth.runId)
@@ -220,6 +269,9 @@ object AuthorizationManager {
             put("network", summary.network)
             put("amountPesewas", summary.amountPesewas)
             summary.extra?.let { put("extra", it) }
+            options.warning?.let { put("warning", it) }
+            put("requireAck", options.requireAcknowledgement)
+            put("needsServerPin", options.serverPinOnPairedPhone)
         }
 
     private class RoomAuthStore(context: Context) : AuthStore {

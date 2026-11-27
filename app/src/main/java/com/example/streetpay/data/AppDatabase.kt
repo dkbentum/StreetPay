@@ -10,6 +10,12 @@ import com.example.streetpay.auth.AuthorizationDao
 import com.example.streetpay.auth.AuthorizationEntity
 import com.example.streetpay.contacts.ContactDao
 import com.example.streetpay.contacts.ContactEntity
+import com.example.streetpay.safety.SafetyAuditDao
+import com.example.streetpay.safety.SafetyAuditEntity
+import com.example.streetpay.safety.TrusteeAlertDao
+import com.example.streetpay.safety.TrusteeAlertEntity
+import com.example.streetpay.safety.TrusteeDao
+import com.example.streetpay.safety.TrusteeEntity
 
 @Database(
     entities = [
@@ -17,9 +23,12 @@ import com.example.streetpay.contacts.ContactEntity
         SyncEventEntity::class,
         ContactEntity::class,
         ActionRunEntity::class,
-        AuthorizationEntity::class
+        AuthorizationEntity::class,
+        TrusteeEntity::class,
+        TrusteeAlertEntity::class,
+        SafetyAuditEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -28,6 +37,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun contactDao(): ContactDao
     abstract fun actionRunDao(): ActionRunDao
     abstract fun authorizationDao(): AuthorizationDao
+    abstract fun trusteeDao(): TrusteeDao
+    abstract fun trusteeAlertDao(): TrusteeAlertDao
+    abstract fun safetyAuditDao(): SafetyAuditDao
 
     companion object {
         const val NAME = "streetpay_database"

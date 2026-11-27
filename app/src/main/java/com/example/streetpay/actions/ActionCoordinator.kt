@@ -7,6 +7,12 @@ import com.example.streetpay.auth.DecideResult
 import com.example.streetpay.contacts.ContactEntity
 import com.example.streetpay.data.AppDatabase
 import com.example.streetpay.data.AppPrefs
+import com.example.streetpay.safety.AlertEvent
+import com.example.streetpay.safety.AlertRules
+import com.example.streetpay.safety.LimitDecision
+import com.example.streetpay.safety.LimitRules
+import com.example.streetpay.safety.SafetySettings
+import com.example.streetpay.safety.TrusteeAlerts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,7 +21,8 @@ import java.util.UUID
 
 /**
  * Runs an action from the form to the point where the phone would dial USSD:
- *   DRAFT -> safety checks -> AWAITING_AUTHORIZATION -> AUTHORIZED -> READY (or RUNNING in Phase 5)
+ *   DRAFT -> safety checks -> [over-limit step] -> AWAITING_AUTHORIZATION -> AUTHORIZED
+ *         -> limit re-check -> READY (or RUNNING in Phase 5)
  * Any failed check, rejection or expiry ends the run; nothing is ever dialled without approval.
  */
 object ActionCoordinator {
@@ -71,24 +78,62 @@ object ActionCoordinator {
             dao.setStatus(run.id, status.name, reason, System.currentTimeMillis())
 
         try {
+            // 1. Safety checks. Over-limit actions always alert trustees, whatever the policy.
+            var overLimit: LimitDecision.OverLimit? = null
             for (check in preflightChecks) {
-                val result = check.check(run)
-                if (result is PreflightResult.Block) {
-                    set(RunStatus.REJECTED, result.reason)
-                    return
+                when (val result = check.check(context, run)) {
+                    PreflightResult.Pass -> Unit
+                    is PreflightResult.Block -> { set(RunStatus.REJECTED, result.reason); return }
+                    is PreflightResult.Escalate -> overLimit = result.decision
                 }
             }
+            overLimit?.let { alertTrustees(context, action, run, it) }
 
-            set(RunStatus.AWAITING_AUTHORIZATION)
-            val outcome = AuthorizationManager.authorize(context, action, run)
-            if (dao.get(run.id)?.runStatus == RunStatus.CANCELLED) return
-
-            when (outcome.result) {
-                DecideResult.APPROVED -> set(RunStatus.AUTHORIZED)
-                DecideResult.EXPIRED -> { set(RunStatus.EXPIRED, outcome.reason ?: "Not approved in time"); return }
-                else -> { set(RunStatus.REJECTED, outcome.reason ?: "Not approved"); return }
+            // 2. Approval, with the extra over-limit step the policy asks for.
+            val reason = overLimit?.let { LimitRules.overLimitReason(it.limitPesewas) }
+            when (overLimit) {
+                is LimitDecision.OverLimit.Blocked -> { set(RunStatus.REJECTED, reason); return }
+                is LimitDecision.OverLimit.NeedsAdminPin -> if (!overLimit.onPairedPhone) {
+                    set(RunStatus.AWAITING_AUTHORIZATION, "$reason. Admin PIN needed.")
+                    val pinStep = AuthorizationManager.authorize(
+                        context, action, run, AuthorizationManager.CHECKPOINT_OVER_LIMIT,
+                        AuthorizationManager.Options(requireAdminPin = true, warning = "$reason. Enter the admin PIN to continue.")
+                    )
+                    if (!finishIfNotApproved(dao, run, pinStep)) return
+                }
+                else -> Unit
             }
 
+            set(RunStatus.AWAITING_AUTHORIZATION, reason)
+            val options = when (overLimit) {
+                is LimitDecision.OverLimit.NeedsAdminPin -> AuthorizationManager.Options(
+                    serverPinOnPairedPhone = overLimit.onPairedPhone,
+                    warning = reason + if (overLimit.onPairedPhone) ". Enter the server phone's admin PIN to approve." else ""
+                )
+                is LimitDecision.OverLimit.NeedsAcknowledgement -> AuthorizationManager.Options(
+                    warning = "$reason. Trustees have been told.",
+                    requireAcknowledgement = true
+                )
+                else -> AuthorizationManager.Options()
+            }
+            val outcome = AuthorizationManager.authorize(context, action, run, AuthorizationManager.CHECKPOINT_BEFORE_START, options)
+            if (!finishIfNotApproved(dao, run, outcome)) return
+            set(RunStatus.AUTHORIZED, reason)
+
+            // 3. Re-check right before execution: a stricter limit set meanwhile still applies.
+            when (val recheck = LimitCheck.check(context, run)) {
+                is PreflightResult.Block -> { set(RunStatus.REJECTED, recheck.reason); return }
+                is PreflightResult.Escalate -> {
+                    val now = recheck.decision
+                    if (now is LimitDecision.OverLimit.Blocked || overLimit == null) {
+                        set(RunStatus.REJECTED, "${LimitRules.overLimitReason(now.limitPesewas)}. The limit changed; start again.")
+                        return
+                    }
+                }
+                PreflightResult.Pass -> Unit
+            }
+
+            // 4. Execution (Phase 5).
             val key = action.procedureKey(run.network)
             if (!executor.isConfigured(key)) {
                 // Approved, but there are no real USSD steps for this yet: stop here, honestly.
@@ -101,6 +146,31 @@ object ActionCoordinator {
             Log.e(TAG, "Action run failed", e)
             set(RunStatus.FAILED, "Something went wrong. Nothing was sent.")
         }
+    }
+
+    /** Ends the run unless the approval came back APPROVED. Returns true to continue. */
+    private suspend fun finishIfNotApproved(dao: ActionRunDao, run: ActionRunEntity, outcome: AuthorizationManager.Outcome): Boolean {
+        if (dao.get(run.id)?.runStatus == RunStatus.CANCELLED) return false
+        val now = System.currentTimeMillis()
+        return when (outcome.result) {
+            DecideResult.APPROVED -> true
+            DecideResult.EXPIRED -> { dao.setStatus(run.id, RunStatus.EXPIRED.name, outcome.reason ?: "Not approved in time", now); false }
+            else -> { dao.setStatus(run.id, RunStatus.REJECTED.name, outcome.reason ?: "Not approved", now); false }
+        }
+    }
+
+    private suspend fun alertTrustees(context: Context, action: ActionDefinition, run: ActionRunEntity, over: LimitDecision.OverLimit) {
+        val settings = SafetySettings.state.value
+        val message = AlertRules.overLimitMessage(
+            senderName = settings.alertName,
+            actionTitle = action.title,
+            amountPesewas = run.amountPesewas,
+            destinationPhone = run.phone,
+            limitPesewas = over.limitPesewas,
+            at = System.currentTimeMillis()
+        )
+        runCatching { TrusteeAlerts.notify(context, AlertEvent.OVER_LIMIT, run.id, message) }
+            .onFailure { Log.e(TAG, "Could not record trustee alerts", it) }
     }
 
     /** Cancel before it runs. Final runs can't be cancelled. */

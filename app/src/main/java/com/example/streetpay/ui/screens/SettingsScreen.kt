@@ -69,7 +69,9 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     viewModel: TransactionViewModel,
     onBack: () -> Unit,
-    onScanPairingCode: () -> Unit = {}
+    onScanPairingCode: () -> Unit = {},
+    safetyViewModel: com.example.streetpay.ui.viewmodel.SafetyViewModel? = null,
+    onOpenTrustees: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -877,6 +879,10 @@ fun SettingsScreen(
             }
 
             // 8. Security
+            if (safetyViewModel != null) {
+                LimitsAndTrusteesSection(viewModel = safetyViewModel, onOpenTrustees = onOpenTrustees)
+            }
+
             SettingsSection(title = "Security") {
                 SettingsNavRow(
                     icon = Icons.Default.Key,

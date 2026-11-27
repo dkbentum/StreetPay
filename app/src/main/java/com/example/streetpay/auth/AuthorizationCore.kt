@@ -11,6 +11,15 @@ interface AuthStore {
     suspend fun decideIfPending(id: String, decision: AuthDecision, at: Long, by: String, reason: String?): Boolean
 }
 
+object ApprovalRules {
+    /**
+     * An approval from the paired phone only counts if, when this request needs the Server
+     * phone's admin PIN, the PIN that came with it was correct. Otherwise it is a rejection.
+     */
+    fun effectiveApproval(approved: Boolean, pinRequired: Boolean, pinValid: Boolean): Boolean =
+        approved && (!pinRequired || pinValid)
+}
+
 /** Outcome of trying to answer a request. Only APPROVED lets an action continue. */
 enum class DecideResult { APPROVED, REJECTED, EXPIRED, UNKNOWN_REQUEST, MISMATCH, ALREADY_DECIDED }
 

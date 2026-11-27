@@ -105,13 +105,15 @@ class SyncClient(
     }
 
     /** Answers an approval request from the Server phone. Returns false if not connected. */
-    fun sendApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean): Boolean {
+    fun sendApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean, serverPin: String? = null): Boolean {
         if (!authenticated) return false
         return socket?.send(SyncProtocol.message(SyncProtocol.APPROVAL_RESPONSE) {
             put("requestId", requestId)
             put("runId", runId)
             put("nonce", nonce)
             put("decision", if (approved) "APPROVED" else "REJECTED")
+            // Only for over-limit actions in Server mode; checked by the Server phone, never stored.
+            if (approved && serverPin != null) put("pin", serverPin)
         }) == true
     }
 

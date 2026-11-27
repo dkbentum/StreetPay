@@ -26,6 +26,10 @@ import com.example.streetpay.contacts.ContactEntity
 import com.example.streetpay.contacts.ContactKind
 import com.example.streetpay.ui.screens.settings.*
 import com.example.streetpay.ui.viewmodel.ActionsViewModel
+import com.example.streetpay.ui.viewmodel.SafetyViewModel
+import com.example.streetpay.safety.AlertChannel
+import com.example.streetpay.safety.AlertRules
+import com.example.streetpay.safety.AlertStatus
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -253,8 +257,9 @@ private fun ContactPickerDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ActionRunScreen(runId: String, viewModel: ActionsViewModel, onDone: () -> Unit) {
+fun ActionRunScreen(runId: String, viewModel: ActionsViewModel, safetyViewModel: SafetyViewModel, onDone: () -> Unit) {
     val run by remember(runId) { viewModel.observeRun(runId) }.collectAsState(initial = null)
+    val alerts by remember(runId) { safetyViewModel.alertsFor(runId) }.collectAsState(initial = emptyList())
     Scaffold(
         topBar = {
             TopAppBar(
@@ -279,6 +284,30 @@ fun ActionRunScreen(runId: String, viewModel: ActionsViewModel, onDone: () -> Un
                     supporting = r.statusReason ?: statusHint(status),
                     supportingMaxLines = 4
                 ) { StatusPill(statusLabel(status), statusTone(status)) }
+            }
+            if (alerts.isNotEmpty()) {
+                val needsHand = alerts.any {
+                    it.alertStatus == AlertStatus.FAILED ||
+                        (it.alertStatus == AlertStatus.PENDING && it.channel == AlertChannel.SMS_MANUAL.name)
+                }
+                SettingsSection(title = "Trustees") {
+                    SettingsRow(
+                        icon = Icons.Default.Groups,
+                        title = AlertRules.summary(alerts) ?: "",
+                        supporting = alerts.firstNotNullOfOrNull { it.lastError }
+                            ?: if (alerts.any { it.alertStatus == AlertStatus.PREPARED }) "Prepared in your SMS app. Delivery can't be confirmed." else null,
+                        supportingMaxLines = 3
+                    )
+                    if (needsHand) {
+                        SettingsDivider()
+                        SettingsNavRow(
+                            icon = Icons.Default.Sms,
+                            title = "Send alert from SMS app",
+                            supporting = "Opens your SMS app with the message ready",
+                            onClick = { safetyViewModel.sendAlertsManually(r.id) }
+                        )
+                    }
+                }
             }
             RunDetails(r)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -352,8 +381,10 @@ private fun formatDateTime(at: Long) = SimpleDateFormat("d MMM yyyy, h:mm a", Lo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ActionHistoryScreen(viewModel: ActionsViewModel, onBack: () -> Unit, onOpenRun: (String) -> Unit) {
+fun ActionHistoryScreen(viewModel: ActionsViewModel, safetyViewModel: SafetyViewModel, onBack: () -> Unit, onOpenRun: (String) -> Unit) {
     val runs by viewModel.history.collectAsState()
+    val alerts by safetyViewModel.alerts.collectAsState()
+    val alertsByRun = remember(alerts) { alerts.groupBy { it.runId } }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -372,7 +403,11 @@ fun ActionHistoryScreen(viewModel: ActionsViewModel, onBack: () -> Unit, onOpenR
                 SettingsRow(
                     icon = action?.icon() ?: Icons.Default.History,
                     title = "${action?.title ?: r.actionId} · ${Validation.formatAmount(r.amountPesewas)}",
-                    supporting = "${r.name} · ${formatDateTime(r.createdAt)}",
+                    supporting = listOfNotNull(
+                        "${r.name} · ${formatDateTime(r.createdAt)}",
+                        alertsByRun[r.id]?.let { AlertRules.summary(it) }
+                    ).joinToString("\n"),
+                    supportingMaxLines = 3,
                     onClick = { onOpenRun(r.id) }
                 ) { StatusPill(statusLabel(r.runStatus), statusTone(r.runStatus)) }
             }

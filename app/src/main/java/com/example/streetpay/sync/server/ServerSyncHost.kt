@@ -218,8 +218,8 @@ object ServerSyncHost {
         override suspend fun snapshot(): List<TransactionEntity> =
             db.transactionDao().getAllOnce().filter { it.origin == TransactionEntity.ORIGIN_LOCAL }
 
-        override fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean) =
-            AuthorizationManager.onPairedResponse(context, requestId, runId, nonce, approved)
+        override fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean, pin: String?) =
+            AuthorizationManager.onPairedResponse(context, requestId, runId, nonce, approved, pin)
 
         override fun onPairedDeviceDisconnected() = AuthorizationManager.onPairedDisconnected(context)
 

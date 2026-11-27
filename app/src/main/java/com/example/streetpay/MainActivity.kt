@@ -54,6 +54,8 @@ import com.example.streetpay.ui.screens.actions.ActionsScreen
 import com.example.streetpay.ui.screens.actions.AuthorizationDialog
 import com.example.streetpay.ui.screens.actions.ContactsScreen
 import com.example.streetpay.ui.viewmodel.ActionsViewModel
+import com.example.streetpay.ui.viewmodel.SafetyViewModel
+import com.example.streetpay.ui.screens.settings.TrusteesScreen
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.streetpay.data.AppMode
@@ -198,6 +200,7 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
             AuthorizationDialog()
 
             val actionsVm: ActionsViewModel = viewModel()
+            val safetyVm: SafetyViewModel = viewModel()
             val backStack by navController.currentBackStackEntryAsState()
             val route = backStack?.destination?.route
             val topLevel = listOf(
@@ -268,12 +271,14 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                     ActionRunScreen(
                         runId = entry.arguments?.getString("id").orEmpty(),
                         viewModel = actionsVm,
+                        safetyViewModel = safetyVm,
                         onDone = { navController.popBackStack() }
                     )
                 }
                 composable("history") {
                     ActionHistoryScreen(
                         viewModel = actionsVm,
+                        safetyViewModel = safetyVm,
                         onBack = { navController.popBackStack() },
                         onOpenRun = { navController.navigate("run/$it") }
                     )
@@ -285,8 +290,13 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                     SettingsScreen(
                         viewModel = vm,
                         onBack = { navController.popBackStack() },
-                        onScanPairingCode = { navController.navigate("pair-scan") }
+                        onScanPairingCode = { navController.navigate("pair-scan") },
+                        safetyViewModel = safetyVm,
+                        onOpenTrustees = { navController.navigate("trustees") }
                     )
+                }
+                composable("trustees") {
+                    TrusteesScreen(viewModel = safetyVm, onBack = { navController.popBackStack() })
                 }
                 composable("pair-scan") {
                     QrScanScreen(
