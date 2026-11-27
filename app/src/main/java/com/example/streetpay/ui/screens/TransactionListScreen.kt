@@ -118,9 +118,7 @@ fun TransactionListScreen(
                         SyncChip(syncStatus.state)
                         Spacer(Modifier.width(4.dp))
                     }
-                    IconButton(onClick = onNavigateToAnalytics) {
-                        Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = "Analytics")
-                    }
+                    // Analytics moved to the bottom bar.
                     IconButton(onClick = {
                         if (appMode == AppMode.KIOSK && AdminPinStore.hasPin(context, AdminPinStore.Kind.ADMIN)) {
                             showSettingsPin = true

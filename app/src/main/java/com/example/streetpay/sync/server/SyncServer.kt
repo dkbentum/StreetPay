@@ -52,6 +52,10 @@ interface SyncServerBackend {
     suspend fun applySeen(txKey: String, seen: Boolean, at: Long): Boolean
     /** Bumped whenever a new sync event is stored, so live connections wake up. */
     val changes: StateFlow<Long>
+    /** The paired phone answered an approval request (still to be verified by the caller). */
+    fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean) {}
+    /** The paired phone's connection ended (pending approvals must not wait for it). */
+    fun onPairedDeviceDisconnected() {}
 }
 
 /** Asks the person holding the Server phone to allow a pairing (admin PIN on the phone). */
@@ -97,6 +101,16 @@ class SyncServer(
         active?.closeWith(SyncProtocol.REASON_REVOKED, notify = false)
         stop()
         scope.cancel()
+    }
+
+    /** True while the paired phone is connected and authenticated. */
+    val isPairedDeviceConnected: Boolean get() = active?.isAuthenticated == true
+
+    /** Sends a message to the paired phone. Returns false if it isn't connected. */
+    fun sendToPairedDevice(text: String): Boolean {
+        val connection = active ?: return false
+        if (!connection.isAuthenticated) return false
+        return connection.sendText(text)
     }
 
     /** Called after the device was unpaired on this phone: tell it and drop the connection. */
@@ -174,11 +188,14 @@ class SyncServer(
             inbox.trySend(json)
         }
 
+        val isAuthenticated: Boolean get() = deviceId != null && isOpen
+
         override fun onClose(code: WebSocketFrame.CloseCode?, reason: String?, initiatedByRemote: Boolean) {
             inbox.close()
             if (active === this) {
                 active = null
                 _status.value = _status.value.copy(deviceOnline = false)
+                backend.onPairedDeviceDisconnected()
             }
         }
 
@@ -212,6 +229,12 @@ class SyncServer(
                         sendText(SyncProtocol.message(SyncProtocol.SEEN_ACK) { put("txKey", txKey); put("at", at) })
                     }
                 }
+                SyncProtocol.APPROVAL_RESPONSE -> backend.onApprovalResponse(
+                    requestId = msg.optString("requestId"),
+                    runId = msg.optString("runId"),
+                    nonce = msg.optString("nonce"),
+                    approved = msg.optString("decision") == "APPROVED"
+                )
                 SyncProtocol.UNPAIR -> {
                     backend.removePairedDevice()
                     closeWith(SyncProtocol.REASON_REVOKED, notify = false)
@@ -290,12 +313,13 @@ class SyncServer(
             }
         }
 
-        fun sendText(text: String) {
+        fun sendText(text: String): Boolean {
             synchronized(sendLock) {
-                try {
-                    if (isOpen) send(text)
+                return try {
+                    if (isOpen) { send(text); true } else false
                 } catch (e: IOException) {
                     Log.w(TAG, "Send failed: ${e.javaClass.simpleName}")
+                    false
                 }
             }
         }

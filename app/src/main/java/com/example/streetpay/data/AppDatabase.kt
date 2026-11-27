@@ -4,11 +4,30 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.example.streetpay.actions.ActionRunDao
+import com.example.streetpay.actions.ActionRunEntity
+import com.example.streetpay.auth.AuthorizationDao
+import com.example.streetpay.auth.AuthorizationEntity
+import com.example.streetpay.contacts.ContactDao
+import com.example.streetpay.contacts.ContactEntity
 
-@Database(entities = [TransactionEntity::class, SyncEventEntity::class], version = 4, exportSchema = true)
+@Database(
+    entities = [
+        TransactionEntity::class,
+        SyncEventEntity::class,
+        ContactEntity::class,
+        ActionRunEntity::class,
+        AuthorizationEntity::class
+    ],
+    version = 5,
+    exportSchema = true
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun syncEventDao(): SyncEventDao
+    abstract fun contactDao(): ContactDao
+    abstract fun actionRunDao(): ActionRunDao
+    abstract fun authorizationDao(): AuthorizationDao
 
     companion object {
         const val NAME = "streetpay_database"

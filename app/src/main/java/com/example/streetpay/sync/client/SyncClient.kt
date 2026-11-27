@@ -35,6 +35,8 @@ interface SyncClientBackend {
     fun confirmSeen(txKey: String, at: Long)
     fun onConnected(serverName: String) {}
     fun onRevoked() {}
+    /** The Server phone asks this phone to approve an action (the raw request message). */
+    fun onApprovalRequest(request: JSONObject) {}
 }
 
 enum class SyncState { IDLE, CONNECTING, CONNECTED, OFFLINE, REVOKED }
@@ -100,6 +102,17 @@ class SyncClient(
     /** Sends a seen change now if connected; otherwise it waits in the backend's queue. */
     fun sendSeen(change: SeenChange) {
         if (authenticated) socket?.send(seenMessage(change))
+    }
+
+    /** Answers an approval request from the Server phone. Returns false if not connected. */
+    fun sendApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean): Boolean {
+        if (!authenticated) return false
+        return socket?.send(SyncProtocol.message(SyncProtocol.APPROVAL_RESPONSE) {
+            put("requestId", requestId)
+            put("runId", runId)
+            put("nonce", nonce)
+            put("decision", if (approved) "APPROVED" else "REJECTED")
+        }) == true
     }
 
     /** Tells the server to forget this phone. Best effort: returns false if not connected. */
@@ -229,6 +242,8 @@ class SyncClient(
             }
 
             SyncProtocol.SEEN_ACK -> backend.confirmSeen(msg.optString("txKey"), msg.optLong("at"))
+
+            SyncProtocol.APPROVAL_REQUEST -> if (authenticated) backend.onApprovalRequest(msg)
         }
     }
 

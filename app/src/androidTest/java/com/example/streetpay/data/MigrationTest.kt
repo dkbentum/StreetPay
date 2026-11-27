@@ -86,9 +86,22 @@ class MigrationTest {
     }
 
     @Test
-    fun migrate2To4_fullChain() {
+    fun migrate4To5_addsActionTablesWithUniqueContactPhone() {
+        helper.createDatabase(dbName, 4).close()
+        val db = helper.runMigrationsAndValidate(dbName, 5, true, MIGRATION_4_5)
+        db.execSQL("INSERT INTO contacts (kind, name, phone, network) VALUES ('RECIPIENT', 'Kofi', '0241234567', 'MTN')")
+        db.execSQL("INSERT INTO contacts (kind, name, phone, network) VALUES ('AGENT', 'Kofi Shop', '0241234567', 'MTN')")
+        val duplicate = runCatching {
+            db.execSQL("INSERT INTO contacts (kind, name, phone, network) VALUES ('RECIPIENT', 'Again', '0241234567', 'MTN')")
+        }
+        assertEquals(true, duplicate.isFailure) // same phone twice in one list is refused
+        db.close()
+    }
+
+    @Test
+    fun migrate2To5_fullChain() {
         helper.createDatabase(dbName, 2).close()
-        helper.runMigrationsAndValidate(dbName, 4, true, *ALL_MIGRATIONS).close()
+        helper.runMigrationsAndValidate(dbName, 5, true, *ALL_MIGRATIONS).close()
     }
 
     @Test

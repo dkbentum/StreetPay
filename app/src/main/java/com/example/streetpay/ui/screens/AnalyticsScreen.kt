@@ -15,7 +15,7 @@ import com.example.streetpay.ui.viewmodel.TransactionViewModel
 @Composable
 fun AnalyticsScreen(
     viewModel: TransactionViewModel,
-    onBack: () -> Unit
+    onBack: (() -> Unit)?
 ) {
     val allTransactions by viewModel.transactions.collectAsState()
     // Suspicious messages (not from an official MoMo sender) never count as income.
@@ -33,7 +33,7 @@ fun AnalyticsScreen(
             TopAppBar(
                 title = { Text("Today's Analytics", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }

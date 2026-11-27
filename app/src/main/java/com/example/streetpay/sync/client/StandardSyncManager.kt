@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.example.streetpay.alerts.NewPaymentAlerts
+import com.example.streetpay.auth.AuthorizationManager
 import com.example.streetpay.data.AppDatabase
 import com.example.streetpay.data.AppPrefs
 import com.example.streetpay.data.TransactionEntity
@@ -152,6 +153,10 @@ object StandardSyncManager {
 
     fun reconnectNow() = client?.reconnectNow()
 
+    /** Answer to the Server phone's approval request. False if not connected (it then expires there). */
+    fun sendApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean): Boolean =
+        client?.sendApprovalResponse(requestId, runId, nonce, approved) == true
+
     // ---- local changes that must reach the server ----
 
     fun onLocalSeenChange(context: Context, txKey: String, seen: Boolean, at: Long) {
@@ -235,11 +240,48 @@ object StandardSyncManager {
             _status.value = _status.value.copy(serverName = serverName)
         }
 
+        override fun onApprovalRequest(request: JSONObject) {
+            AuthorizationManager.onRemoteRequest(request)
+            notifyApprovalRequest(context, request.optString("action", "An action"))
+        }
+
         override fun onRevoked() {
             Log.i(TAG, "Server revoked this pairing")
             secure(context).edit().putBoolean(KEY_REVOKED, true).apply()
             _status.value = _status.value.copy(state = SyncState.REVOKED)
             StandardSyncService.stop(context)
         }
+    }
+
+    private const val APPROVAL_CHANNEL = "approval_requests"
+    private const val APPROVAL_NOTIFICATION = 3002
+
+    /** Brings the approval screen to the person if StreetPay isn't open on this phone. */
+    private fun notifyApprovalRequest(context: Context, actionTitle: String) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                android.app.NotificationChannel(APPROVAL_CHANNEL, "Approval requests", android.app.NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        val open = android.app.PendingIntent.getActivity(
+            context, 3,
+            android.content.Intent(context, com.example.streetpay.MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        nm.notify(
+            APPROVAL_NOTIFICATION,
+            androidx.core.app.NotificationCompat.Builder(context, APPROVAL_CHANNEL)
+                .setSmallIcon(com.example.streetpay.R.drawable.streetpay_mark)
+                .setContentTitle("Approval needed")
+                .setContentText("$actionTitle is waiting for your approval. Open StreetPay within 90 seconds.")
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+                .setTimeoutAfter(AuthorizationManager.TTL_MS)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build()
+        )
     }
 }

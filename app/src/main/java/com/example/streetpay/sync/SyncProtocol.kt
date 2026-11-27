@@ -12,8 +12,8 @@ import javax.crypto.spec.SecretKeySpec
  * JSON object with "t" (type) and "v" (protocol version).
  *
  * Server -> Standard: challenge, authOk, authFail, snapshotBegin, snapshotItem, snapshotEnd,
- *                     event, seenAck, revoked
- * Standard -> Server: auth, hello, ack, seen, unpair
+ *                     event, seenAck, approvalRequest
+ * Standard -> Server: auth, hello, ack, seen, unpair, approvalResponse
  */
 object SyncProtocol {
     const val VERSION = 1
@@ -32,6 +32,9 @@ object SyncProtocol {
     const val SEEN = "seen"
     const val SEEN_ACK = "seenAck"
     const val UNPAIR = "unpair"
+    /** Server mode asks the paired phone to approve an action; the paired phone answers. */
+    const val APPROVAL_REQUEST = "approvalRequest"
+    const val APPROVAL_RESPONSE = "approvalResponse"
 
     // authFail reasons
     const val REASON_UNKNOWN_DEVICE = "unknown_device"

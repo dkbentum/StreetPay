@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.streetpay.MainActivity
 import com.example.streetpay.R
+import com.example.streetpay.auth.AuthorizationManager
 import com.example.streetpay.data.AppDatabase
 import com.example.streetpay.data.TransactionEntity
 import com.example.streetpay.security.SecurePrefs
@@ -129,6 +130,9 @@ object ServerSyncHost {
 
     fun cancelPairingCode() = codes.cancel()
 
+    /** Sends a message (e.g. an approval request) to the paired phone. False if it isn't connected. */
+    fun sendToPairedDevice(text: String): Boolean = server?.sendToPairedDevice(text) == true
+
     /** Answer from the approval dialog (only after the admin PIN was entered). */
     fun answerPending(approved: Boolean) {
         _pending.value?.answer?.complete(approved)
@@ -213,6 +217,11 @@ object ServerSyncHost {
         override suspend fun maxSeq() = db.syncEventDao().maxSeq()
         override suspend fun snapshot(): List<TransactionEntity> =
             db.transactionDao().getAllOnce().filter { it.origin == TransactionEntity.ORIGIN_LOCAL }
+
+        override fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean) =
+            AuthorizationManager.onPairedResponse(context, requestId, runId, nonce, approved)
+
+        override fun onPairedDeviceDisconnected() = AuthorizationManager.onPairedDisconnected(context)
 
         override suspend fun applySeen(txKey: String, seen: Boolean, at: Long): Boolean {
             val dao = db.transactionDao()

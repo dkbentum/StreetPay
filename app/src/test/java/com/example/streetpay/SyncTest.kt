@@ -224,6 +224,65 @@ class SyncTest {
         assertTrue(clientBackend.revoked)
     }
 
+    @Test
+    fun loopback_approvalRequestAndTamperedAnswer() = kotlinx.coroutines.runBlocking {
+        val serverBackend = MemoryServer()
+        val port = freePort()
+        server = SyncServer(port, serverBackend, { true }, PairingCodes({ System.currentTimeMillis() }), null)
+            .also { it.startServer() }
+        val http = OkHttpClient.Builder().readTimeout(10, TimeUnit.SECONDS).build()
+
+        // Not paired / not connected: the request can't be delivered (caller must reject).
+        assertFalse(server!!.sendToPairedDevice("{}"))
+
+        val secret = SyncProtocol.randomBytes(32)
+        serverBackend.savePairedDevice(PairedDevice("device-0001", "Phone B", SyncProtocol.hex(secret), pairedAt = 1))
+        val clientBackend = MemoryClient("device-0001", secret)
+        val client = SyncClient("ws://127.0.0.1:$port/sync", http, clientBackend, minBackoffMs = 200)
+        clients += client
+        client.start()
+        waitUntil { client.state.value == SyncState.CONNECTED && server!!.isPairedDeviceConnected }
+
+        // Server side: one real authorization request through the core rules.
+        val store = object : com.example.streetpay.auth.AuthStore {
+            val rows = java.util.concurrent.ConcurrentHashMap<String, com.example.streetpay.auth.AuthorizationEntity>()
+            override suspend fun insert(auth: com.example.streetpay.auth.AuthorizationEntity) { rows[auth.id] = auth }
+            override suspend fun get(id: String) = rows[id]
+            override suspend fun decideIfPending(id: String, decision: com.example.streetpay.auth.AuthDecision, at: Long, by: String, reason: String?): Boolean {
+                val r = rows[id] ?: return false
+                if (r.authDecision != com.example.streetpay.auth.AuthDecision.PENDING) return false
+                rows[id] = r.copy(decision = decision.name, decidedAt = at, decidedBy = by); return true
+            }
+        }
+        val core = com.example.streetpay.auth.AuthorizationCore(store) { System.currentTimeMillis() }
+        val auth = core.create("run-42", "BEFORE_START", com.example.streetpay.auth.AuthChannel.PAIRED_DEVICE, 90_000)
+        val sent = server!!.sendToPairedDevice(SyncProtocol.message(SyncProtocol.APPROVAL_REQUEST) {
+            put("requestId", auth.id); put("runId", auth.runId); put("nonce", auth.nonce)
+            put("ttlMs", 90_000); put("action", "Send Cash"); put("amountPesewas", 2000)
+        })
+        assertTrue(sent)
+        waitUntil { clientBackend.approvalRequests.isNotEmpty() }
+        val req = clientBackend.approvalRequests.first()
+        assertEquals(auth.id, req.getString("requestId"))
+
+        // A tampered answer (wrong nonce) reaches the server but is refused by the rules.
+        assertTrue(client.sendApprovalResponse(req.getString("requestId"), req.getString("runId"), "f".repeat(32), approved = true))
+        waitUntil { serverBackend.approvalAnswers.size == 1 }
+        val tampered = serverBackend.approvalAnswers[0]
+        assertEquals(com.example.streetpay.auth.DecideResult.MISMATCH,
+            core.decide(tampered[0] as String, tampered[1] as String, tampered[2] as String, tampered[3] as Boolean, "paired phone"))
+        assertEquals(com.example.streetpay.auth.AuthDecision.PENDING, store.rows[auth.id]!!.authDecision)
+
+        // The genuine answer is accepted once; replaying it is refused.
+        client.sendApprovalResponse(req.getString("requestId"), req.getString("runId"), req.getString("nonce"), approved = true)
+        waitUntil { serverBackend.approvalAnswers.size == 2 }
+        val genuine = serverBackend.approvalAnswers[1]
+        assertEquals(com.example.streetpay.auth.DecideResult.APPROVED,
+            core.decide(genuine[0] as String, genuine[1] as String, genuine[2] as String, genuine[3] as Boolean, "paired phone"))
+        assertEquals(com.example.streetpay.auth.DecideResult.ALREADY_DECIDED,
+            core.decide(genuine[0] as String, genuine[1] as String, genuine[2] as String, genuine[3] as Boolean, "paired phone"))
+    }
+
     // ===================== helpers =====================
 
     private fun tx(id: String, name: String = "KOFI", updatedAt: Long = 0, suspicious: Boolean = false) =
@@ -269,6 +328,11 @@ class SyncTest {
             version.value++
         }
 
+        val approvalAnswers = java.util.concurrent.CopyOnWriteArrayList<List<Any>>()
+        override fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean) {
+            approvalAnswers += listOf(requestId, runId, nonce, approved)
+        }
+
         override fun pairedDevice() = device
         override fun savePairedDevice(device: PairedDevice) { this.device = device }
         override fun removePairedDevice() { device = null }
@@ -310,5 +374,7 @@ class SyncTest {
         override fun pendingSeen() = pending.toList()
         override fun confirmSeen(txKey: String, at: Long) { pending.removeAll { it.txKey == txKey && it.at <= at } }
         override fun onRevoked() { revoked = true }
+        val approvalRequests = java.util.concurrent.CopyOnWriteArrayList<org.json.JSONObject>()
+        override fun onApprovalRequest(request: org.json.JSONObject) { approvalRequests += request }
     }
 }

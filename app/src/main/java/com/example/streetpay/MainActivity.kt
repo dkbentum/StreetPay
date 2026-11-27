@@ -32,6 +32,28 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import com.example.streetpay.ui.screens.actions.ActionFormScreen
+import com.example.streetpay.ui.screens.actions.ActionHistoryScreen
+import com.example.streetpay.ui.screens.actions.ActionRunScreen
+import com.example.streetpay.ui.screens.actions.ActionsScreen
+import com.example.streetpay.ui.screens.actions.AuthorizationDialog
+import com.example.streetpay.ui.screens.actions.ContactsScreen
+import com.example.streetpay.ui.viewmodel.ActionsViewModel
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.streetpay.data.AppMode
@@ -172,18 +194,92 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
             // Server mode: another phone asked to pair (needs the admin PIN to allow).
             PairingApprovalDialog(vm)
 
-            NavHost(navController = navController, startDestination = "transactions") {
+            // Approval for actions (local, Kiosk PIN, or a request from the paired Server phone).
+            AuthorizationDialog()
+
+            val actionsVm: ActionsViewModel = viewModel()
+            val backStack by navController.currentBackStackEntryAsState()
+            val route = backStack?.destination?.route
+            val topLevel = listOf(
+                Triple("transactions", "Transactions", Icons.AutoMirrored.Filled.ReceiptLong),
+                Triple("actions", "Actions", Icons.Default.SwapHoriz),
+                Triple("analytics", "Analytics", Icons.AutoMirrored.Filled.TrendingUp)
+            )
+            fun openTab(target: String) {
+                navController.navigate(target) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+
+            Scaffold(
+                contentWindowInsets = WindowInsets(0),
+                bottomBar = {
+                    if (route in topLevel.map { it.first }) {
+                        NavigationBar {
+                            topLevel.forEach { (target, label, icon) ->
+                                NavigationBarItem(
+                                    selected = route == target,
+                                    onClick = { openTab(target) },
+                                    icon = { Icon(icon, contentDescription = null) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { inner ->
+            NavHost(
+                navController = navController,
+                startDestination = "transactions",
+                modifier = Modifier.padding(inner).consumeWindowInsets(inner)
+            ) {
                 composable("transactions") {
                     // In Kiosk mode Back on the main screen must not close the app.
                     BackHandler(enabled = appMode == AppMode.KIOSK) {}
                     TransactionListScreen(
                         viewModel = vm,
-                        onNavigateToAnalytics = { navController.navigate("analytics") },
+                        onNavigateToAnalytics = { openTab("analytics") },
                         onNavigateToSettings = { navController.navigate("settings") }
                     )
                 }
                 composable("analytics") {
-                    AnalyticsScreen(viewModel = vm, onBack = { navController.popBackStack() })
+                    AnalyticsScreen(viewModel = vm, onBack = null)
+                }
+                composable("actions") {
+                    ActionsScreen(
+                        onOpenAction = { navController.navigate("action/$it") },
+                        onOpenContacts = { navController.navigate("contacts") },
+                        onOpenHistory = { navController.navigate("history") }
+                    )
+                }
+                composable("action/{id}") { entry ->
+                    ActionFormScreen(
+                        actionId = entry.arguments?.getString("id").orEmpty(),
+                        viewModel = actionsVm,
+                        onBack = { navController.popBackStack() },
+                        onStarted = { runId ->
+                            navController.navigate("run/$runId") { popUpTo("actions") }
+                        }
+                    )
+                }
+                composable("run/{id}") { entry ->
+                    ActionRunScreen(
+                        runId = entry.arguments?.getString("id").orEmpty(),
+                        viewModel = actionsVm,
+                        onDone = { navController.popBackStack() }
+                    )
+                }
+                composable("history") {
+                    ActionHistoryScreen(
+                        viewModel = actionsVm,
+                        onBack = { navController.popBackStack() },
+                        onOpenRun = { navController.navigate("run/$it") }
+                    )
+                }
+                composable("contacts") {
+                    ContactsScreen(viewModel = actionsVm, onBack = { navController.popBackStack() })
                 }
                 composable("settings") {
                     SettingsScreen(
@@ -202,6 +298,7 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                         onCameraReleased = { restartGestureCameraIfEnabled() }
                     )
                 }
+            }
             }
           }
         }

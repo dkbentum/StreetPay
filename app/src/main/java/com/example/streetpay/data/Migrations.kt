@@ -9,6 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  v3: adds suspicious flag + reason, seenAt, updatedAt and origin. Existing rows keep all data;
  *      rows already marked seen get seenAt = their timestamp so they stay consistent.
  *  v4: adds the sync_events change log for Server -> Standard sync. No existing data changes.
+ *  v5: adds contacts (saved recipients / trusted agents), action_runs and authorizations.
+ *      New tables only; existing data is untouched.
  */
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -35,4 +37,31 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4)
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `contacts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`kind` TEXT NOT NULL, `name` TEXT NOT NULL, `phone` TEXT NOT NULL, `network` TEXT NOT NULL, " +
+                "`agentCode` TEXT, `notes` TEXT, `createdAt` INTEGER NOT NULL DEFAULT 0, " +
+                "`updatedAt` INTEGER NOT NULL DEFAULT 0, `lastUsedAt` INTEGER)"
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_contacts_kind_phone` ON `contacts` (`kind`, `phone`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `action_runs` (`id` TEXT NOT NULL, `actionId` TEXT NOT NULL, " +
+                "`contactId` INTEGER, `name` TEXT NOT NULL, `phone` TEXT NOT NULL, `network` TEXT NOT NULL, " +
+                "`amountPesewas` INTEGER NOT NULL, `reference` TEXT, `agentCode` TEXT, `mode` TEXT NOT NULL, " +
+                "`status` TEXT NOT NULL, `statusReason` TEXT, `createdAt` INTEGER NOT NULL DEFAULT 0, " +
+                "`updatedAt` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `authorizations` (`id` TEXT NOT NULL, `runId` TEXT NOT NULL, " +
+                "`checkpoint` TEXT NOT NULL, `nonce` TEXT NOT NULL, `channel` TEXT NOT NULL, " +
+                "`decision` TEXT NOT NULL, `createdAt` INTEGER NOT NULL DEFAULT 0, " +
+                "`expiresAt` INTEGER NOT NULL DEFAULT 0, `decidedAt` INTEGER, `decidedBy` TEXT, " +
+                "`reason` TEXT, PRIMARY KEY(`id`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_authorizations_runId` ON `authorizations` (`runId`)")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
