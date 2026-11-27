@@ -1,16 +1,146 @@
 rules_version = '2';
 
 // TransPay Firestore rules.
-// Default: nobody can read or write anything. Each feature that needs the cloud
-// (internet link between paired phones, Back Box) adds its own narrow rule here.
+// Default: nobody can read or write anything. Each feature opens only what it needs.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Connection check from Settings > About: any signed-in app install may read this one document.
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    // Admins are listed by the project owner in the Firebase console. Apps can never write this list.
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(uid())); }
+    function onlyKeys(allowed) { return request.resource.data.keys().hasOnly(allowed); }
+    function optString(field, max) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string && request.resource.data[field].size() <= max);
+    }
+
+    // Connection check from Settings > About.
     match /health/ping {
-      allow read: if request.auth != null;
+      allow read: if signedIn();
       allow write: if false;
     }
+
+    // Admin list: an account may only check whether it is itself an admin.
+    match /admins/{adminUid} {
+      allow read: if signedIn() && uid() == adminUid;
+      allow write: if false;
+    }
+
+    // ---------- Learn & Warn: shared scam warnings ----------
+    // A post is created as "pending" by its author and only becomes visible to others after an
+    // admin sets it to "published".
+    match /posts/{postId} {
+      function quotaAfter() { return getAfter(/databases/$(database)/documents/userQuota/$(uid())); }
+
+      allow create: if signedIn()
+        && onlyKeys(['authorUid', 'status', 'text', 'hasAudio', 'audioDurationSec', 'firstName', 'area', 'createdAt'])
+        && request.resource.data.authorUid == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.hasAudio is bool
+        && request.resource.data.audioDurationSec is int
+        && request.resource.data.audioDurationSec >= 0
+        && request.resource.data.audioDurationSec <= 60
+        // something must be said: text or a recording
+        && (request.resource.data.text.size() > 0 || request.resource.data.hasAudio)
+        && optString('firstName', 30)
+        && optString('area', 40)
+        // must be written together with this phone's quota record (max 3 posts per 24 hours)
+        && quotaAfter().data.lastPostId == postId;
+
+      allow read: if signedIn() && (
+        resource.data.status == 'published'
+        || resource.data.authorUid == uid()
+        || isAdmin()
+      );
+
+      // Only admins review: status, edited text, reason, review time. Author and timestamps can't change.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'text', 'rejectReason', 'reviewedAt', 'reviewedBy'])
+        && request.resource.data.status in ['pending', 'published', 'rejected', 'unpublished']
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.reviewedBy == uid()
+        && optString('rejectReason', 120);
+
+      // An author may withdraw their own post while it's still waiting; admins may delete any.
+      allow delete: if isAdmin() || (signedIn() && resource.data.authorUid == uid() && resource.data.status == 'pending');
+    }
+
+    // Voice recordings, kept apart from posts so the list of warnings stays light.
+    match /postAudio/{postId} {
+      function post() { return get(/databases/$(database)/documents/posts/$(postId)); }
+
+      allow create: if signedIn()
+        && onlyKeys(['authorUid', 'audio'])
+        && request.resource.data.authorUid == uid()
+        && request.resource.data.audio is bytes
+        && request.resource.data.audio.size() <= 300000
+        && getAfter(/databases/$(database)/documents/posts/$(postId)).data.authorUid == uid()
+        && getAfter(/databases/$(database)/documents/posts/$(postId)).data.hasAudio == true
+        && !exists(/databases/$(database)/documents/posts/$(postId));
+
+      allow read: if signedIn() && (
+        post().data.status == 'published' || resource.data.authorUid == uid() || isAdmin()
+      );
+      allow update: if false;
+      allow delete: if isAdmin() || (signedIn() && resource.data.authorUid == uid());
+    }
+
+    // Per-phone posting limit: at most 3 posts in any 24-hour window. Updated in the same write as
+    // each new post; the rules check every change so it can't be reset or skipped.
+    match /userQuota/{quotaUid} {
+      function before() { return resource.data; }
+      function after() { return request.resource.data; }
+      function newWindow() {
+        return after().windowStart == request.time && after().count == 1;
+      }
+      function sameWindow() {
+        return after().windowStart == before().windowStart
+          && after().count == before().count + 1
+          && after().count <= 3;
+      }
+      function forNewOwnPost() {
+        return after().lastPostId is string
+          && !exists(/databases/$(database)/documents/posts/$(after().lastPostId))
+          && getAfter(/databases/$(database)/documents/posts/$(after().lastPostId)).data.authorUid == uid();
+      }
+
+      allow read: if signedIn() && uid() == quotaUid;
+      allow create: if signedIn() && uid() == quotaUid
+        && after().keys().hasOnly(['windowStart', 'count', 'lastPostId'])
+        && newWindow() && forNewOwnPost();
+      allow update: if signedIn() && uid() == quotaUid
+        && after().keys().hasOnly(['windowStart', 'count', 'lastPostId'])
+        && (
+          (before().windowStart < request.time - duration.value(24, 'h') && newWindow())
+          || (before().windowStart >= request.time - duration.value(24, 'h') && sameWindow())
+        )
+        && forNewOwnPost();
+      allow delete: if false;
+    }
+
+    // Reports on published warnings. One per phone per post (the report ID is postId_uid).
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && onlyKeys(['postId', 'reporterUid', 'reason', 'createdAt'])
+        && request.resource.data.reporterUid == uid()
+        && reportId == request.resource.data.postId + '_' + uid()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 200
+        && get(/databases/$(database)/documents/posts/$(request.resource.data.postId)).data.status == 'published';
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+
+    // Phase 7 (Back Box fraud list) will add its own rules here.
 
     // Everything else is closed.
     match /{document=**} {

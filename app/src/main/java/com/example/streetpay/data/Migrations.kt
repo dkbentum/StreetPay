@@ -12,6 +12,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  v5: adds contacts (saved recipients / trusted agents), action_runs and authorizations.
  *      New tables only; existing data is untouched.
  *  v6: adds trustees, trustee_alerts and safety_audit (limits and trustees). New tables only.
+ *  v7: adds community_posts (offline copy of approved warnings) and my_posts (warnings written on
+ *      this phone). New tables only.
  */
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -94,4 +96,21 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `community_posts` (`id` TEXT NOT NULL, `text` TEXT NOT NULL, " +
+                "`firstName` TEXT, `area` TEXT, `hasAudio` INTEGER NOT NULL DEFAULT 0, " +
+                "`audioDurationSec` INTEGER NOT NULL DEFAULT 0, `publishedAt` INTEGER NOT NULL DEFAULT 0, " +
+                "`cachedAt` INTEGER NOT NULL DEFAULT 0, `reported` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `my_posts` (`id` TEXT NOT NULL, `text` TEXT NOT NULL, " +
+                "`firstName` TEXT, `area` TEXT, `audioPath` TEXT, `audioDurationSec` INTEGER NOT NULL DEFAULT 0, " +
+                "`sendState` TEXT NOT NULL, `remoteStatus` TEXT, `rejectReason` TEXT, `lastError` TEXT, " +
+                "`createdAt` INTEGER NOT NULL DEFAULT 0, `updatedAt` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))"
+        )
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)

@@ -75,6 +75,15 @@ object CloudConnection {
         }
     }
 
+    /** Signs this install in anonymously if needed. Returns its user ID, or null if offline/failed. */
+    suspend fun ensureSignedIn(): String? = try {
+        val auth = FirebaseAuth.getInstance()
+        auth.currentUser?.uid ?: withTimeoutOrNull(TIMEOUT_MS) { auth.signInAnonymously().await().user?.uid }
+    } catch (e: Exception) {
+        Log.w(TAG, "Sign-in failed: ${e.javaClass.simpleName}")
+        null
+    }
+
     private fun signInMessage(e: Exception): String = when {
         e is FirebaseNetworkException -> "No internet connection"
         e is FirebaseAuthException && e.errorCode in setOf("ERROR_OPERATION_NOT_ALLOWED", "ERROR_ADMIN_RESTRICTED_OPERATION") ->

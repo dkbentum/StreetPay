@@ -55,6 +55,11 @@ import com.example.streetpay.ui.screens.actions.AuthorizationDialog
 import com.example.streetpay.ui.screens.actions.ContactsScreen
 import com.example.streetpay.ui.viewmodel.ActionsViewModel
 import com.example.streetpay.ui.viewmodel.SafetyViewModel
+import com.example.streetpay.ui.viewmodel.LearnWarnViewModel
+import com.example.streetpay.learnwarn.LearnWarnRules
+import com.example.streetpay.ui.screens.learnwarn.LearnScreen
+import com.example.streetpay.ui.screens.learnwarn.LessonScreen
+import com.example.streetpay.ui.screens.learnwarn.WarnScreen
 import com.example.streetpay.ui.screens.settings.TrusteesScreen
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -201,6 +206,7 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
 
             val actionsVm: ActionsViewModel = viewModel()
             val safetyVm: SafetyViewModel = viewModel()
+            val learnWarnVm: LearnWarnViewModel = viewModel()
             val backStack by navController.currentBackStackEntryAsState()
             val route = backStack?.destination?.route
             val topLevel = listOf(
@@ -254,8 +260,32 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
                     ActionsScreen(
                         onOpenAction = { navController.navigate("action/$it") },
                         onOpenContacts = { navController.navigate("contacts") },
-                        onOpenHistory = { navController.navigate("history") }
+                        onOpenHistory = { navController.navigate("history") },
+                        showLearnWarn = LearnWarnRules.isAvailable(appMode),
+                        onOpenLearn = { navController.navigate("learn") },
+                        onOpenWarn = { navController.navigate("warn") }
                     )
+                }
+                // Learn & Warn: not in Server mode (nobody uses that phone); leaves if the mode changes.
+                composable("learn") {
+                    if (!LearnWarnRules.isAvailable(appMode)) { LaunchedEffect(Unit) { navController.popBackStack() }; return@composable }
+                    LearnScreen(
+                        viewModel = learnWarnVm,
+                        onBack = { navController.popBackStack() },
+                        onOpenLesson = { navController.navigate("lesson/$it") }
+                    )
+                }
+                composable("lesson/{id}") { entry ->
+                    if (!LearnWarnRules.isAvailable(appMode)) { LaunchedEffect(Unit) { navController.popBackStack() }; return@composable }
+                    LessonScreen(
+                        lessonId = entry.arguments?.getString("id").orEmpty(),
+                        viewModel = learnWarnVm,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+                composable("warn") {
+                    if (!LearnWarnRules.isAvailable(appMode)) { LaunchedEffect(Unit) { navController.popBackStack() }; return@composable }
+                    WarnScreen(viewModel = learnWarnVm, onBack = { navController.popBackStack() })
                 }
                 composable("action/{id}") { entry ->
                     ActionFormScreen(

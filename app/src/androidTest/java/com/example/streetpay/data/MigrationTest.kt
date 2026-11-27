@@ -114,9 +114,21 @@ class MigrationTest {
     }
 
     @Test
-    fun migrate2To6_fullChain() {
+    fun migrate6To7_addsLearnWarnTables() {
+        helper.createDatabase(dbName, 6).close()
+        val db = helper.runMigrationsAndValidate(dbName, 7, true, MIGRATION_6_7)
+        db.execSQL("INSERT INTO my_posts (id, text, sendState) VALUES ('p1', 'hello', 'QUEUED')")
+        db.query("SELECT sendState FROM my_posts WHERE id = 'p1'").use { c ->
+            c.moveToFirst()
+            assertEquals("QUEUED", c.getString(0))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate2To7_fullChain() {
         helper.createDatabase(dbName, 2).close()
-        helper.runMigrationsAndValidate(dbName, 6, true, *ALL_MIGRATIONS).close()
+        helper.runMigrationsAndValidate(dbName, 7, true, *ALL_MIGRATIONS).close()
     }
 
     @Test

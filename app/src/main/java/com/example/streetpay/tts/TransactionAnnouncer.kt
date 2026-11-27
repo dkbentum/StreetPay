@@ -74,6 +74,11 @@ object TransactionAnnouncer {
         speak(context, "Received 50 cedis from Kofi Mensah, MTN.", flush = true)
     }
 
+    /** Reads any text aloud (lessons, shared warnings), cutting off what's playing. */
+    fun speakText(context: Context, text: String) {
+        if (text.isNotBlank()) speak(context, text.take(3_900), flush = true)
+    }
+
     fun stop() {
         synchronized(this) { pending.clear() }
         tts?.stop()

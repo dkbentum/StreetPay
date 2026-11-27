@@ -45,7 +45,11 @@ private fun ActionDefinition.icon(): ImageVector = when (id) {
 fun ActionsScreen(
     onOpenAction: (String) -> Unit,
     onOpenContacts: () -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    /** Learn & Warn is shown in Standard and Kiosk mode only (nobody uses the Server phone). */
+    showLearnWarn: Boolean = false,
+    onOpenLearn: () -> Unit = {},
+    onOpenWarn: () -> Unit = {}
 ) {
     Scaffold(topBar = { TopAppBar(title = { Text("Actions", fontWeight = FontWeight.Bold) }) }) { padding ->
         Column(
@@ -72,6 +76,23 @@ fun ActionsScreen(
                 )
                 SettingsDivider()
                 SettingsNavRow(icon = Icons.Default.History, title = "History", supporting = "Every action and its result", onClick = onOpenHistory)
+            }
+            if (showLearnWarn) {
+                SettingsSection(title = "Learn & Warn") {
+                    SettingsNavRow(
+                        icon = Icons.Default.School,
+                        title = "Learn",
+                        supporting = "How to use TransPay, and scam warnings shared by users",
+                        onClick = onOpenLearn
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        icon = Icons.Default.Campaign,
+                        title = "Warn",
+                        supporting = "Share a scam you experienced, in text or voice",
+                        onClick = onOpenWarn
+                    )
+                }
             }
         }
     }
