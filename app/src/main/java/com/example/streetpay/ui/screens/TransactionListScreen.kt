@@ -44,7 +44,7 @@ fun TransactionListScreen(
     val serverState by viewModel.serverState.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
 
-    // Hidden admin entry: long-press the StreetPay title, enter the admin PIN.
+    // Hidden admin entry: long-press the TransPay title, enter the admin PIN.
     var showPinDialog by remember { mutableStateOf(false) }
     var showAdminMenu by remember { mutableStateOf(false) }
     // In Kiosk mode the Settings button asks for the admin PIN first.
@@ -74,7 +74,7 @@ fun TransactionListScreen(
         AlertDialog(
             onDismissRequest = { showAdminMenu = false },
             title = { Text("Admin options") },
-            text = { Text("StreetPay is in ${appMode.title}.") },
+            text = { Text("TransPay is in ${appMode.title}.") },
             confirmButton = {
                 TextButton(onClick = {
                     showAdminMenu = false
@@ -96,7 +96,7 @@ fun TransactionListScreen(
                 title = {
                     // Long-press the title for the hidden admin menu (exit Kiosk/Server).
                     Text(
-                        "StreetPay",
+                        "TransPay",
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.combinedClickable(
                             interactionSource = null,

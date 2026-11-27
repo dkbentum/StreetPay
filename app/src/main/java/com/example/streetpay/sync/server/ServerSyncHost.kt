@@ -156,7 +156,7 @@ object ServerSyncHost {
     }
 
     private fun serverName() = listOf(Build.MANUFACTURER, Build.MODEL)
-        .filter { !it.isNullOrBlank() }.joinToString(" ").ifBlank { "StreetPay Server" }
+        .filter { !it.isNullOrBlank() }.joinToString(" ").ifBlank { "TransPay Server" }
 
     private fun clearDevice(context: Context) {
         prefs(context).edit()
@@ -265,7 +265,7 @@ object ServerSyncHost {
             NotificationCompat.Builder(context, APPROVAL_CHANNEL)
                 .setSmallIcon(R.drawable.streetpay_mark)
                 .setContentTitle("Pairing request")
-                .setContentText("$deviceName wants to receive transactions. Open StreetPay to allow it.")
+                .setContentText("$deviceName wants to receive transactions. Open TransPay to allow it.")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(open)

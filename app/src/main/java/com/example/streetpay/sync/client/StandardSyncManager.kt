@@ -256,7 +256,7 @@ object StandardSyncManager {
     private const val APPROVAL_CHANNEL = "approval_requests"
     private const val APPROVAL_NOTIFICATION = 3002
 
-    /** Brings the approval screen to the person if StreetPay isn't open on this phone. */
+    /** Brings the approval screen to the person if TransPay isn't open on this phone. */
     private fun notifyApprovalRequest(context: Context, actionTitle: String) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -275,7 +275,7 @@ object StandardSyncManager {
             androidx.core.app.NotificationCompat.Builder(context, APPROVAL_CHANNEL)
                 .setSmallIcon(com.example.streetpay.R.drawable.streetpay_mark)
                 .setContentTitle("Approval needed")
-                .setContentText("$actionTitle is waiting for your approval. Open StreetPay within 90 seconds.")
+                .setContentText("$actionTitle is waiting for your approval. Open TransPay within 90 seconds.")
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
                 .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
                 .setTimeoutAfter(AuthorizationManager.TTL_MS)

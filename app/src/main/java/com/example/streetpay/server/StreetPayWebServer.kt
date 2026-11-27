@@ -96,7 +96,7 @@ class StreetPayWebServer(
                 Response.Status.OK,
                 JSONObject()
                     .put("status", "running")
-                    .put("app", "StreetPay")
+                    .put("app", "TransPay")
                     .put("mode", "SERVER")
                     .put("port", port)
                     .put("url", NetworkUtils.dashboardUrl(appContext, port))
@@ -188,7 +188,7 @@ class StreetPayWebServer(
         when (session.parameters["e"]?.firstOrNull()) {
             "bad" -> "<p class=\"err\">Wrong PIN. Try again.</p>"
             "locked" -> "<p class=\"err\">Too many attempts. Wait a few minutes and try again.</p>"
-            "nopin" -> "<p class=\"err\">No dashboard PIN is set. Set one in StreetPay &gt; Settings on the phone.</p>"
+            "nopin" -> "<p class=\"err\">No dashboard PIN is set. Set one in TransPay &gt; Settings on the phone.</p>"
             else -> ""
         }
 
@@ -234,7 +234,7 @@ class StreetPayWebServer(
             <head>
               <meta charset="UTF-8">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title>StreetPay Dashboard - Sign in</title>
+              <title>TransPay Dashboard - Sign in</title>
               <style>
                 * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
                 body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0f172a; color: #f8fafc; }
@@ -248,8 +248,8 @@ class StreetPayWebServer(
             </head>
             <body>
               <form method="post" action="/login" autocomplete="off">
-                <h1>StreetPay Dashboard</h1>
-                <p>Enter the dashboard PIN set on the StreetPay phone.</p>
+                <h1>TransPay Dashboard</h1>
+                <p>Enter the dashboard PIN set on the TransPay phone.</p>
                 {{MESSAGE}}
                 <input type="password" name="pin" inputmode="numeric" pattern="[0-9]*" minlength="4" maxlength="8" required autofocus>
                 <button type="submit">Sign in</button>
@@ -264,7 +264,7 @@ class StreetPayWebServer(
             <head>
               <meta charset="UTF-8">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title>StreetPay Server Dashboard</title>
+              <title>TransPay Server Dashboard</title>
               <style>
                 :root { --primary: #006437; --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --border: #334155; }
                 * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
@@ -304,7 +304,7 @@ class StreetPayWebServer(
             <body>
               <div class="container">
                 <header>
-                  <div class="logo"><div class="badge">StreetPay</div><h2>Server Dashboard</h2></div>
+                  <div class="logo"><div class="badge">TransPay</div><h2>Server Dashboard</h2></div>
                   <div style="display:flex;gap:10px;align-items:center">
                     <div class="status" id="status">Connecting...</div>
                     <form method="post" action="/logout"><button type="submit" style="background:none;border:1px solid #334155;color:#94a3b8;border-radius:8px;padding:6px 12px;cursor:pointer">Sign out</button></form>

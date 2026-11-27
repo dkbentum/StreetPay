@@ -32,7 +32,7 @@ object AlertRules {
     ): String {
         val who = senderName?.trim()?.takeIf { it.isNotEmpty() }?.take(30) ?: "This phone"
         val time = SimpleDateFormat("HH:mm", locale).format(Date(at))
-        return "StreetPay alert: $who started $actionTitle of ${LimitRules.formatGhs(amountPesewas)} " +
+        return "TransPay alert: $who started $actionTitle of ${LimitRules.formatGhs(amountPesewas)} " +
             "to ${maskPhone(destinationPhone)}, above the ${LimitRules.formatGhs(limitPesewas)} limit. Time $time."
     }
 

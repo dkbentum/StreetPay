@@ -70,7 +70,7 @@ private val DarkColorScheme = darkColorScheme(
 @Composable
 fun StreetPayTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Off by default so the StreetPay green shows instead of wallpaper colours.
+    // Off by default so the TransPay green shows instead of wallpaper colours.
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {

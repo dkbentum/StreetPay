@@ -27,7 +27,7 @@ object NewPaymentAlerts {
     }
 
     /**
-     * [wakeScreen] is false when StreetPay is already on screen (in-app inbox observer).
+     * [wakeScreen] is false when TransPay is already on screen (in-app inbox observer).
      * [announce] is false for bulk imports (startup scan, refresh), which should never talk.
      */
     fun onNewTransaction(

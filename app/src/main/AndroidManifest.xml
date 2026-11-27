@@ -51,7 +51,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Enabled only in Kiosk mode (KioskManager.setHomeAliasEnabled) so StreetPay acts as the home screen. -->
+        <!-- Enabled only in Kiosk mode (KioskManager.setHomeAliasEnabled) so TransPay acts as the home screen. -->
         <activity-alias
             android:name=".KioskHomeAlias"
             android:enabled="false"
@@ -70,7 +70,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps a secure local-network connection to the merchant's own paired StreetPay server phone so incoming payment confirmations appear on this phone immediately." />
+                android:value="Keeps a secure local-network connection to the merchant's own paired TransPay server phone so incoming payment confirmations appear on this phone immediately." />
         </service>
 
         <service

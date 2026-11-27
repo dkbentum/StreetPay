@@ -39,7 +39,7 @@ data class PairingPayload(
         @OptIn(ExperimentalEncodingApi::class)
         private val URL_SAFE = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
 
-        /** Returns null for anything that isn't a valid StreetPay pairing code. */
+        /** Returns null for anything that isn't a valid TransPay pairing code. */
         fun decode(text: String): PairingPayload? = runCatching {
             val trimmed = text.trim()
             require(trimmed.startsWith(PREFIX))
@@ -50,7 +50,7 @@ data class PairingPayload(
                 syncPort = json.getInt("p"),
                 certFingerprint = json.getString("fp").lowercase(),
                 serverId = json.getString("sid"),
-                serverName = json.optString("n", "StreetPay Server"),
+                serverName = json.optString("n", "TransPay Server"),
                 pairingCode = json.getString("c"),
                 version = json.getInt("v")
             )

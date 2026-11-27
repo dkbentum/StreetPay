@@ -22,7 +22,7 @@ class BootReceiver : BroadcastReceiver() {
         AppModeController.applyBackground(context, mode)
 
         if (mode == AppMode.KIOSK) {
-            // StreetPay is the home app in Kiosk mode, so Android normally opens it by itself.
+            // TransPay is the home app in Kiosk mode, so Android normally opens it by itself.
             // This launch is a fallback for older Android versions that still allow it.
             runCatching {
                 context.startActivity(

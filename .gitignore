@@ -17,3 +17,6 @@ local.properties
 # Local tool output
 /.artifacts/
 /.idea/deviceManager.xml
+
+# Firebase config (project-specific, kept private)
+/app/google-services.json

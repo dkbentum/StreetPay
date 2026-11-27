@@ -115,14 +115,14 @@ class StreetPayServerService : Service() {
                 @Suppress("DEPRECATION")
                 WifiManager.WIFI_MODE_FULL_HIGH_PERF
             }
-            wifiLock = wifi.createWifiLock(mode, "StreetPay:Server").apply {
+            wifiLock = wifi.createWifiLock(mode, "TransPay:Server").apply {
                 setReferenceCounted(false)
                 acquire()
             }
         }
         if (wakeLock == null) {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreetPay:Server").apply {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TransPay:Server").apply {
                 setReferenceCounted(false)
                 acquire()
             }
@@ -151,7 +151,7 @@ class StreetPayServerService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.streetpay_mark)
-            .setContentTitle("StreetPay server is running")
+            .setContentTitle("TransPay server is running")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)

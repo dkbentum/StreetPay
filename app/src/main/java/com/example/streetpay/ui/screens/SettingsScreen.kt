@@ -277,7 +277,7 @@ fun SettingsScreen(
             title = { Text("Delete all transactions?") },
             text = {
                 Text(
-                    "Every saved transaction is removed from StreetPay, then the SMS inbox is scanned again. " +
+                    "Every saved transaction is removed from TransPay, then the SMS inbox is scanned again. " +
                         "Payments whose SMS has been deleted from the inbox cannot be recovered."
                 )
             },
@@ -649,7 +649,7 @@ fun SettingsScreen(
                                 SettingsRow(
                                     icon = Icons.AutoMirrored.Filled.ExitToApp,
                                     title = "How to exit",
-                                    supporting = "Long-press the StreetPay title on the main screen, then enter the admin PIN"
+                                    supporting = "Long-press the TransPay title on the main screen, then enter the admin PIN"
                                 )
                                 if (!isDeviceOwner) {
                                     SettingsDivider()
@@ -659,7 +659,7 @@ fun SettingsScreen(
                                         supporting = "Optional, needs a computer"
                                     ) {
                                         SetupStep(1, "Factory reset the phone, or remove every account in Settings > Accounts.")
-                                        SetupStep(2, "Install StreetPay, turn on USB debugging and connect the phone to a computer.")
+                                        SetupStep(2, "Install TransPay, turn on USB debugging and connect the phone to a computer.")
                                         SetupStep(3, "Run this command on the computer:")
                                         CopyableCode(KioskManager.deviceOwnerCommand) {
                                             copyToClipboard(context, "ADB command", KioskManager.deviceOwnerCommand)
@@ -710,7 +710,7 @@ fun SettingsScreen(
                 SettingsSwitchRow(
                     icon = Icons.Default.Lock,
                     title = "Show over lock screen",
-                    supporting = "Show StreetPay without unlocking the phone",
+                    supporting = "Show TransPay without unlocking the phone",
                     checked = isShowOverLockScreenEnabled,
                     onCheckedChange = { viewModel.toggleShowOverLockScreenEnabled() }
                 )
@@ -720,7 +720,7 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         icon = Icons.Default.ScreenLockPortrait,
                         title = "Keep screen on",
-                        supporting = "Stop the screen turning off while StreetPay is open",
+                        supporting = "Stop the screen turning off while TransPay is open",
                         checked = isKeepScreenOnEnabled,
                         onCheckedChange = { viewModel.toggleKeepScreenOnEnabled() }
                     )
@@ -851,7 +851,7 @@ fun SettingsScreen(
             // 7. Permissions
             SettingsSection(
                 title = "Permissions",
-                footer = "Tap a permission to open Android settings for StreetPay."
+                footer = "Tap a permission to open Android settings for TransPay."
             ) {
                 PermissionRow(Icons.Default.Sms, "Read SMS", "Import past payment messages", permissions.readSms) {
                     openAppSettings(context)
@@ -867,7 +867,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsDivider()
-                PermissionRow(Icons.Default.PictureInPicture, "Display over other apps", "Needed to wake and show StreetPay", permissions.overlay) {
+                PermissionRow(Icons.Default.PictureInPicture, "Display over other apps", "Needed to wake and show TransPay", permissions.overlay) {
                     context.startActivity(
                         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                     )
@@ -976,7 +976,7 @@ private fun HeaderCard(
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "StreetPay",
+                    "TransPay",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer

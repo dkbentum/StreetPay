@@ -10,7 +10,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.example.streetpay"
+        // Public app ID (Play Store / Firebase). Code stays in package com.example.streetpay.
+        applicationId = "com.transpay.app"
         minSdk = 24
         targetSdk = 35
         versionCode = 1

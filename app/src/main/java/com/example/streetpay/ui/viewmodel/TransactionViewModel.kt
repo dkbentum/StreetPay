@@ -99,7 +99,7 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     fun startPairing(code: String) {
         val payload = PairingPayload.decode(code)
         if (payload == null) {
-            _pairingUi.value = PairingUi.Failed("That is not a StreetPay pairing code.")
+            _pairingUi.value = PairingUi.Failed("That is not a TransPay pairing code.")
             return
         }
         _pairingUi.value = PairingUi.Working

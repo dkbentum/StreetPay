@@ -23,7 +23,7 @@ object WakeLockManager {
             PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
                     PowerManager.ACQUIRE_CAUSES_WAKEUP or
                     PowerManager.ON_AFTER_RELEASE,
-            "StreetPay:WakeUp"
+            "TransPay:WakeUp"
         )
         
         // Wake up for 5 seconds

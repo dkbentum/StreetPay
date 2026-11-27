@@ -51,7 +51,7 @@ object KioskManager {
     }
 
     /**
-     * StreetPay becomes a HOME app only while Kiosk mode is on, so the Home button and a reboot
+     * TransPay becomes a HOME app only while Kiosk mode is on, so the Home button and a reboot
      * bring it back. Turning the alias off also drops it as the default launcher.
      */
     fun setHomeAliasEnabled(context: Context, enabled: Boolean) {
@@ -66,7 +66,7 @@ object KioskManager {
         }.onFailure { Log.e(TAG, "Could not toggle home alias", it) }
     }
 
-    /** Pins the app. Silent when StreetPay is device owner; otherwise Android asks to confirm screen pinning. */
+    /** Pins the app. Silent when TransPay is device owner; otherwise Android asks to confirm screen pinning. */
     fun enter(activity: Activity) {
         val context = activity.applicationContext
         if (isDeviceOwner(context)) {
@@ -129,7 +129,8 @@ object KioskManager {
             .show(WindowInsetsCompat.Type.systemBars())
     }
 
-    /** ADB command that makes StreetPay the device owner (full, silent kiosk lock). */
+    /** ADB command that makes TransPay the device owner (full, silent kiosk lock). */
     val deviceOwnerCommand: String =
-        "adb shell dpm set-device-owner com.example.streetpay/.receiver.StreetPayDeviceAdminReceiver"
+        // App ID (com.transpay.app) / full class name (code package com.example.streetpay).
+        "adb shell dpm set-device-owner com.transpay.app/com.example.streetpay.receiver.StreetPayDeviceAdminReceiver"
 }

@@ -8,7 +8,7 @@ class UssdFlowEngineTest {
     private val request = PaymentRequest(
         number = "0551234567",
         amount = "10",
-        reference = "StreetPay",
+        reference = "TransPay",
         pin = "1234"
     )
 
@@ -110,7 +110,7 @@ class UssdFlowEngineTest {
             failureReason = null
         )
 
-        val prompt = "Transfer to MARTIN AFFUL for GHS 1 with Reference: StreetPay. Fee is GHS 0.00, Tax amount is GHS 0.00. Total Amount is GHS 1.00. Enter # for next"
+        val prompt = "Transfer to MARTIN AFFUL for GHS 1 with Reference: TransPay. Fee is GHS 0.00, Tax amount is GHS 0.00. Total Amount is GHS 1.00. Enter # for next"
         val action = UssdFlowEngine.nextAction(
             session,
             UssdPromptSnapshot(
@@ -130,7 +130,7 @@ class UssdFlowEngineTest {
 
     @Test
     fun extractRecipientName_readsNameFromTransferSummary() {
-        val prompt = "Transfer to MARTIN AFFUL for GHS 1 with Reference: StreetPay. Fee is GHS 0.00, Tax amount is GHS 0.00. Total Amount is GHS 1.00. Enter # for next"
+        val prompt = "Transfer to MARTIN AFFUL for GHS 1 with Reference: TransPay. Fee is GHS 0.00, Tax amount is GHS 0.00. Total Amount is GHS 1.00. Enter # for next"
         assertEquals("MARTIN AFFUL", extractRecipientName(prompt))
     }
 }

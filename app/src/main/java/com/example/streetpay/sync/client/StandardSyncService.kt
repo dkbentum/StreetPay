@@ -104,7 +104,7 @@ class StandardSyncService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.streetpay_mark)
-            .setContentTitle("StreetPay")
+            .setContentTitle("TransPay")
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

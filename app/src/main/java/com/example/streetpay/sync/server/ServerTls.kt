@@ -61,7 +61,7 @@ object ServerTls {
                 KeyProperties.DIGEST_SHA384,
                 KeyProperties.DIGEST_SHA512
             )
-            .setCertificateSubject(X500Principal("CN=StreetPay Server"))
+            .setCertificateSubject(X500Principal("CN=TransPay Server"))
             .setCertificateSerialNumber(BigInteger.valueOf(System.currentTimeMillis()))
             .setCertificateNotBefore(start)
             .setCertificateNotAfter(end)

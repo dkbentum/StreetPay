@@ -38,7 +38,7 @@ import java.util.concurrent.Executors
 
 /**
  * Scans the pairing QR code shown on the Server phone (back camera, ZXing).
- * Calls [onScanned] once with the first valid StreetPay pairing code.
+ * Calls [onScanned] once with the first valid TransPay pairing code.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

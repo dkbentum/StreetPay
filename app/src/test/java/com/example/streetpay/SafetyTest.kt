@@ -122,11 +122,11 @@ class SafetyTest {
     @Test
     fun message_masksNumberAndHasNoSecrets() {
         val m = AlertRules.overLimitMessage("Ama", "Send Cash", 50_000, "0241234567", 20_000, at = 0, locale = Locale.US)
-        assertTrue(m.startsWith("StreetPay alert: Ama started Send Cash of GHS 500.00 to 024****567, above the GHS 200.00 limit."))
+        assertTrue(m.startsWith("TransPay alert: Ama started Send Cash of GHS 500.00 to 024****567, above the GHS 200.00 limit."))
         assertFalse(m.contains("0241234567"))
         assertEquals("024****567", AlertRules.maskPhone("0241234567"))
         val anon = AlertRules.overLimitMessage(null, "Cash Out", 100, "0551234567", 50, 0)
-        assertTrue(anon.startsWith("StreetPay alert: This phone started Cash Out"))
+        assertTrue(anon.startsWith("TransPay alert: This phone started Cash Out"))
     }
 
     @Test
