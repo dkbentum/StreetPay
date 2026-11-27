@@ -922,6 +922,35 @@ fun SettingsScreen(
                     title = "Build",
                     supporting = remember { appBuild(context) }
                 )
+                SettingsDivider()
+                // Cloud (Firebase) link check: signs in anonymously and reads one health document.
+                val cloud by com.example.streetpay.backend.CloudConnection.state.collectAsState()
+                LaunchedEffect(Unit) { com.example.streetpay.backend.CloudConnection.check(context) }
+                SettingsRow(
+                    icon = Icons.Default.Cloud,
+                    title = "Cloud connection",
+                    supporting = cloud.message + if (cloud.status != com.example.streetpay.backend.CloudConnection.Status.CHECKING) " · Tap to check again" else "",
+                    supportingMaxLines = 3,
+                    onClick = { scope.launch { com.example.streetpay.backend.CloudConnection.check(context) } }
+                ) {
+                    StatusPill(
+                        text = when (cloud.status) {
+                            com.example.streetpay.backend.CloudConnection.Status.CONNECTED -> "Connected"
+                            com.example.streetpay.backend.CloudConnection.Status.CONNECTED_LOCKED -> "Locked"
+                            com.example.streetpay.backend.CloudConnection.Status.CHECKING -> "Checking"
+                            com.example.streetpay.backend.CloudConnection.Status.NOT_SET_UP -> "Not set up"
+                            com.example.streetpay.backend.CloudConnection.Status.ERROR -> "Error"
+                            com.example.streetpay.backend.CloudConnection.Status.UNKNOWN -> "—"
+                        },
+                        tone = when (cloud.status) {
+                            com.example.streetpay.backend.CloudConnection.Status.CONNECTED -> StatusTone.POSITIVE
+                            com.example.streetpay.backend.CloudConnection.Status.CONNECTED_LOCKED,
+                            com.example.streetpay.backend.CloudConnection.Status.CHECKING -> StatusTone.WARNING
+                            com.example.streetpay.backend.CloudConnection.Status.ERROR -> StatusTone.ERROR
+                            else -> StatusTone.NEUTRAL
+                        }
+                    )
+                }
             }
         }
     }

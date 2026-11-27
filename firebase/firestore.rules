@@ -1,0 +1,20 @@
+rules_version = '2';
+
+// TransPay Firestore rules.
+// Default: nobody can read or write anything. Each feature that needs the cloud
+// (internet link between paired phones, Back Box) adds its own narrow rule here.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Connection check from Settings > About: any signed-in app install may read this one document.
+    match /health/ping {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

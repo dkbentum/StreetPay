@@ -5,6 +5,12 @@ plugins {
     alias(libs.plugins.androidx.room)
 }
 
+// Firebase config is private and not in git: only apply the plugin when the file is present,
+// so the project still builds on a machine without it.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.example.streetpay"
     compileSdk = 37
@@ -97,6 +103,13 @@ dependencies {
     // Server <-> Standard sync: WebSocket endpoint (server) and client
     implementation(libs.nanohttpd.websocket)
     implementation(libs.okhttp)
+
+    // Firebase (internet link between paired phones; no Analytics)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    // Firebase pulls in an old Fragment library; activity-result APIs need 1.3.0 or newer.
+    implementation(libs.androidx.fragment)
 
     // Retries for trustee SMS alerts
     implementation(libs.androidx.work.runtime.ktx)
