@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">TransPay</string>
+    <string name="ussd_service_label">TransPay USSD</string>
+    <string name="ussd_service_description">TransPay reads the MTN USSD menu to check your balance. It only acts during a check you start, and ignores everything else on the screen.</string>
 </resources>

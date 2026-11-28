@@ -891,6 +891,21 @@ fun SettingsScreen(
                     value = if (hasAdminPin) "Change" else "Set",
                     onClick = { pinAction = if (hasAdminPin) PinAction.VERIFY_FOR_ADMIN else PinAction.SET_ADMIN }
                 )
+                SettingsDivider()
+                // MoMo PIN for USSD balance checks (owner's choice to store it; encrypted, admin-PIN protected).
+                var momoPinOpen by remember { mutableStateOf(false) }
+                var momoPinRefresh by remember { mutableIntStateOf(0) }
+                val hasMoMoPin = remember(momoPinRefresh) { com.example.streetpay.SecurePinStore.getPin(context) != null }
+                if (momoPinOpen) MoMoPinFlow { momoPinOpen = false; momoPinRefresh++ }
+                SettingsNavRow(
+                    icon = Icons.Default.Pin,
+                    title = "MoMo PIN",
+                    supporting = if (hasMoMoPin) "Saved (encrypted). Used only for balance checks you start"
+                    else "Needed to check your balance with MTN",
+                    value = if (hasMoMoPin) "Change" else "Set",
+                    onClick = { momoPinOpen = true }
+                )
+                MoMoSimRow()
             }
 
             // 9. Data
@@ -1314,4 +1329,48 @@ private fun PastePairingDialog(onSubmit: (String) -> Unit, onDismiss: () -> Unit
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/** Which SIM dials *170# on dual-SIM phones. Needs READ_PHONE_STATE to list the SIMs. */
+@Composable
+private fun MoMoSimRow() {
+    val context = LocalContext.current
+    var refresh by remember { mutableIntStateOf(0) }
+    val sims = remember(refresh) { com.example.streetpay.ussd.BalanceCheck.sims(context) }
+    val chosenId = remember(refresh) { com.example.streetpay.ussd.BalanceCheck.chosenSimId(context) }
+    var open by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        refresh++
+        if (granted) open = true
+    }
+    val hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+
+    SettingsDivider()
+    SettingsNavRow(
+        icon = Icons.Default.SimCard,
+        title = "MoMo SIM",
+        supporting = "SIM used to dial *170# (for phones with two SIMs)",
+        value = sims.firstOrNull { it.id == chosenId }?.label ?: "Phone default",
+        onClick = { if (hasPermission) open = true else permission.launch(Manifest.permission.READ_PHONE_STATE) }
+    )
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("MoMo SIM") },
+            text = {
+                Column {
+                    LanguageOption("Phone default", selected = chosenId == null) {
+                        com.example.streetpay.ussd.BalanceCheck.chooseSim(context, null); open = false; refresh++
+                    }
+                    sims.forEach { sim ->
+                        LanguageOption(sim.label, selected = chosenId == sim.id) {
+                            com.example.streetpay.ussd.BalanceCheck.chooseSim(context, sim.id); open = false; refresh++
+                        }
+                    }
+                    if (sims.isEmpty()) Text("No SIMs found.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } }
+        )
+    }
 }

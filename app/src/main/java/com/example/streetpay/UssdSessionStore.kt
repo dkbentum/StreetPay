@@ -32,7 +32,13 @@ data class UssdSession(
     val failureReason: String?
 )
 
+/**
+ * Prototype send-money session state. The MoMo PIN is never written to these (plain) preferences:
+ * it is kept only in memory for the running session.
+ */
 object UssdSessionStore {
+    @Volatile private var pinInMemory: String? = null
+
     private const val PREFS_NAME = "streetpay_ussd_session"
     private const val KEY_ACTIVE = "active"
     private const val KEY_NUMBER = "number"
@@ -73,7 +79,7 @@ object UssdSessionStore {
         val number = prefs.getString(KEY_NUMBER, null) ?: return null
         val amount = prefs.getString(KEY_AMOUNT, null) ?: return null
         val reference = prefs.getString(KEY_REFERENCE, null) ?: return null
-        val pin = prefs.getString(KEY_PIN, null) ?: return null
+        val pin = pinInMemory ?: return null
         val stateName = prefs.getString(KEY_STATE, null) ?: return null
         val state = runCatching { UssdSessionState.valueOf(stateName) }.getOrNull() ?: return null
 
@@ -91,12 +97,13 @@ object UssdSessionStore {
     }
 
     fun save(context: Context, session: UssdSession) {
+        pinInMemory = session.request.pin
         prefs(context).edit()
+            .remove(KEY_PIN) // older builds stored it here; make sure it's gone
             .putBoolean(KEY_ACTIVE, session.isActive)
             .putString(KEY_NUMBER, session.request.number)
             .putString(KEY_AMOUNT, session.request.amount)
             .putString(KEY_REFERENCE, session.request.reference)
-            .putString(KEY_PIN, session.request.pin)
             .putString(KEY_STATE, session.state.name)
             .putBoolean(KEY_AWAITING_PROMPT_CHANGE, session.awaitingPromptChange)
             .putString(KEY_LAST_PROMPT_SIGNATURE, session.lastPromptSignature)
@@ -108,6 +115,7 @@ object UssdSessionStore {
     }
 
     fun clear(context: Context) {
+        pinInMemory = null
         prefs(context).edit().clear().apply()
     }
 

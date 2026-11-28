@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.SEND_SMS" />
     <!-- Voice warnings in Learn & Warn; asked for only when the person records. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- USSD balance check: dial *170#; READ_PHONE_STATE only to choose the MoMo SIM on dual-SIM phones. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
     <!-- Android 11+ package visibility: lets TextToSpeech find the phone's voice engine. -->
     <queries>
@@ -92,6 +95,20 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+
+        <!-- Reads/answers the USSD dialog only during a balance check the person starts. -->
+        <service
+            android:name=".ussd.TransPayUssdService"
+            android:exported="false"
+            android:label="@string/ussd_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ussd_service_config" />
+        </service>
 
         <receiver
             android:name=".safety.AlertSmsReceiver"
