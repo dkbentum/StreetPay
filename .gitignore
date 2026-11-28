@@ -24,3 +24,6 @@ local.properties
 # Node packages for the Firestore rules tests
 /firebase/rules-test/node_modules/
 /firebase/**/*.log
+
+# Firebase CLI deploy cache
+/firebase/.firebase/
