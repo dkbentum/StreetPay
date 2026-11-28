@@ -24,7 +24,8 @@ object Lessons {
             ),
             Part(
                 "Marking payments as seen",
-                "Swipe a card sideways twice, quickly, to mark it as seen. It turns grey. " +
+                "Swipe a card sideways 2 times, quickly, to mark it as seen. It turns grey. " +
+                    "To make a grey card green (unseen) again, swipe it 4 times. A small hint counts your swipes. " +
                     "Press and hold a card to open its menu: mark as seen, mark as unseen, or read aloud."
             ),
             Part(

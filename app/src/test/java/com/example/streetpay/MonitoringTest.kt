@@ -164,6 +164,51 @@ class MonitoringTest {
         assertFalse(d.onSwipe(200))
     }
 
+    // ---- 2 swipes to seen, 4 swipes to unseen ----
+
+    @Test
+    fun unseenCard_twoSwipesWithinThreeSecondsMarkSeen() {
+        val c = com.example.streetpay.ui.gestures.SwipeCounter.forCard(isSeen = false)
+        assertFalse(c.onSwipe(0))
+        assertTrue(c.onSwipe(2_900))
+    }
+
+    @Test
+    fun seenCard_needsFourSwipesWithinFiveSeconds() {
+        val c = com.example.streetpay.ui.gestures.SwipeCounter.forCard(isSeen = true)
+        assertFalse(c.onSwipe(0))
+        assertFalse(c.onSwipe(1_000))
+        assertFalse(c.onSwipe(2_000)) // 3 swipes are not enough
+        assertTrue(c.onSwipe(4_500))
+    }
+
+    @Test
+    fun lapsedWindowStartsCountingAgain() {
+        val c = com.example.streetpay.ui.gestures.SwipeCounter.forCard(isSeen = true)
+        c.onSwipe(0); c.onSwipe(1_000); c.onSwipe(2_000)
+        assertFalse(c.onSwipe(6_000)) // too late: this is swipe 1 of a new count
+        assertEquals(1, c.count)
+        c.onSwipe(6_500); c.onSwipe(7_000)
+        assertTrue(c.onSwipe(7_500))
+    }
+
+    @Test
+    fun extraSwipesDontToggleTwice() {
+        val c = com.example.streetpay.ui.gestures.SwipeCounter.forCard(isSeen = false)
+        c.onSwipe(0)
+        assertTrue(c.onSwipe(100))   // completes once
+        assertFalse(c.onSwipe(200))  // the next swipe starts a fresh count
+        assertEquals(1, c.count)
+    }
+
+    @Test
+    fun progressShowsOnlyInsideTheWindow() {
+        val c = com.example.streetpay.ui.gestures.SwipeCounter.forCard(isSeen = true)
+        c.onSwipe(1_000)
+        assertEquals(1, c.progress(2_000))
+        assertEquals(0, c.progress(7_000))
+    }
+
     /** In-memory DAO with the same unique-transactionId behaviour as Room's IGNORE insert. */
     private class FakeDao : TransactionDao {
         val rows = mutableListOf<TransactionEntity>()
