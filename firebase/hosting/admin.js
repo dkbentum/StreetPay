@@ -137,7 +137,10 @@ async function load() {
     for (const p of items) list.append(renderItem(p));
   } catch (err) {
     console.error(err);
-    $("status").textContent = "Couldn't load. If this is the first run, the database indexes may still be building (a few minutes).";
+    const code = (err && err.code) ? ` (${err.code})` : "";
+    $("status").textContent = (err && err.code === "failed-precondition")
+      ? "The database is still preparing its lists (indexes). Try Refresh in a few minutes."
+      : "Couldn't load" + code + ". Try Refresh.";
   }
 }
 
