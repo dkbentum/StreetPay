@@ -1,5 +1,7 @@
 package com.example.streetpay.ui.screens
 
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -9,64 +11,68 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import com.example.streetpay.SecurePinStore
-import com.example.streetpay.security.AdminPinStore
+import com.example.streetpay.ussd.MoMoPinVault
+
+fun Context.findFragmentActivity(): FragmentActivity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is FragmentActivity) return c
+        c = c.baseContext
+    }
+    return null
+}
 
 /**
- * Set / change / remove the MoMo PIN used for USSD checks. Always behind the admin PIN (created
- * first if there isn't one). The saved PIN is never shown again.
+ * Save / change / remove the MoMo PIN used for balance checks. Saving and removing need the
+ * phone's fingerprint (or screen lock); the PIN is never shown again.
  */
 @Composable
 fun MoMoPinFlow(onDone: (saved: Boolean) -> Unit) {
     val context = LocalContext.current
-    val hasAdmin = remember { AdminPinStore.hasPin(context, AdminPinStore.Kind.ADMIN) }
-    var stage by remember { mutableStateOf(if (hasAdmin) "verify" else "createAdmin") }
-
-    when (stage) {
-        "createAdmin" -> SetPinDialog(
-            title = "Create admin PIN",
-            message = "The MoMo PIN is protected by an admin PIN. Create one first (different from your MoMo PIN).",
-            onSet = { AdminPinStore.setPin(context, AdminPinStore.Kind.ADMIN, it); stage = "enter" },
-            onDismiss = { onDone(false) }
-        )
-        "verify" -> VerifyPinDialog(
-            title = "Admin PIN",
-            message = "Enter the admin PIN to change the saved MoMo PIN.",
-            verify = { AdminPinStore.verify(context, AdminPinStore.Kind.ADMIN, it) },
-            onVerified = { stage = "enter" },
-            onDismiss = { onDone(false) }
-        )
-        "enter" -> MoMoPinEntryDialog(
-            hasSaved = remember { SecurePinStore.getPin(context) != null },
-            onSave = { SecurePinStore.savePin(context, it); onDone(true) },
-            onRemove = { SecurePinStore.clearPin(context); onDone(false) },
-            onDismiss = { onDone(false) }
-        )
-    }
-}
-
-@Composable
-private fun MoMoPinEntryDialog(hasSaved: Boolean, onSave: (String) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    val activity = remember { context.findFragmentActivity() }
+    val status = remember { MoMoPinVault.status(context) }
+    var error by remember { mutableStateOf<String?>(null) }
     var pin by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+
+    if (status == MoMoPinVault.Status.NO_LOCK_SET_UP || activity == null) {
+        AlertDialog(
+            onDismissRequest = { onDone(false) },
+            title = { Text("Fingerprint needed") },
+            text = { Text("To save your MoMo PIN safely, first set up a fingerprint (or a screen lock) in the phone's Settings > Security.") },
+            confirmButton = { TextButton(onClick = { onDone(false) }) { Text("OK") } }
+        )
+        return
+    }
+
+    val hasSaved = MoMoPinVault.hasSaved(context)
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { onDone(false) },
         title = { Text(if (hasSaved) "Change MoMo PIN" else "Save MoMo PIN") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "TransPay types this PIN into the MTN menu only during a balance check you start. " +
-                        "It's stored encrypted on this phone and never shown, synced or sent anywhere else.",
+                    if (status == MoMoPinVault.Status.NEEDS_RESAVE)
+                        "Your fingerprints changed, so the old saved PIN was locked away. Save it again."
+                    else "TransPay types this PIN into the MTN menu only during a balance check you start. " +
+                        "It's locked with your fingerprint and never shown, synced or backed up.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 PinBox(pin, "MoMo PIN") { pin = it; error = null }
                 PinBox(again, "Repeat MoMo PIN") { again = it; error = null }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (hasSaved) {
-                    TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                        Text("Remove saved PIN")
-                    }
+                    TextButton(
+                        onClick = {
+                            MoMoPinVault.unlock(activity, "Remove MoMo PIN", "Confirm it's you") { p, _ ->
+                                p?.fill('0')
+                                if (p != null || status == MoMoPinVault.Status.NEEDS_RESAVE) { MoMoPinVault.remove(context); onDone(false) }
+                            }
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Remove saved PIN") }
                 }
             }
         },
@@ -75,16 +81,22 @@ private fun MoMoPinEntryDialog(hasSaved: Boolean, onSave: (String) -> Unit, onRe
                 when {
                     !SecurePinStore.isValidFormat(pin) -> error = "Use the 4 to 6 digits of your MoMo PIN"
                     pin != again -> error = "The two PINs don't match"
-                    else -> onSave(pin)
+                    else -> {
+                        val chars = pin.toCharArray()
+                        pin = ""; again = ""
+                        MoMoPinVault.save(activity, chars) { ok, message ->
+                            if (ok) onDone(true) else error = message ?: "Not saved."
+                        }
+                    }
                 }
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = { onDone(false) }) { Text("Cancel") } }
     )
 }
 
 @Composable
-private fun PinBox(value: String, label: String, onChange: (String) -> Unit) {
+internal fun PinBox(value: String, label: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(6)) },

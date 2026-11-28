@@ -110,6 +110,8 @@ dependencies {
     implementation(libs.firebase.firestore)
     // Firebase pulls in an old Fragment library; activity-result APIs need 1.3.0 or newer.
     implementation(libs.androidx.fragment)
+    // Fingerprint / screen-lock unlock of the saved MoMo PIN
+    implementation(libs.androidx.biometric)
 
     // Retries for trustee SMS alerts
     implementation(libs.androidx.work.runtime.ktx)

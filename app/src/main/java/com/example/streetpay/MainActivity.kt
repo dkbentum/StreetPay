@@ -82,7 +82,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecognizerListener {
+// FragmentActivity (a ComponentActivity) so BiometricPrompt can unlock the saved MoMo PIN.
+class MainActivity : androidx.fragment.app.FragmentActivity(), GestureRecognizerHelper.GestureRecognizerListener {
     private var smsObserver: ContentObserver? = null
     private lateinit var cameraExecutor: ExecutorService
     private var gestureHelper: GestureRecognizerHelper? = null
@@ -203,6 +204,8 @@ class MainActivity : ComponentActivity(), GestureRecognizerHelper.GestureRecogni
 
             // Approval for actions (local, Kiosk PIN, or a request from the paired Server phone).
             AuthorizationDialog()
+            // Paired phone: give the PIN for a balance check running on the Server phone.
+            com.example.streetpay.ui.screens.RemotePinDialog()
 
             val actionsVm: ActionsViewModel = viewModel()
             val safetyVm: SafetyViewModel = viewModel()

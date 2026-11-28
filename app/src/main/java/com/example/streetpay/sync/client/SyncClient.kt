@@ -37,6 +37,10 @@ interface SyncClientBackend {
     fun onRevoked() {}
     /** The Server phone asks this phone to approve an action (the raw request message). */
     fun onApprovalRequest(request: JSONObject) {}
+    /** The Server phone reached the MTN PIN screen and asks for the PIN (requestId, nonce, fee). */
+    fun onPinRequest(request: JSONObject) {}
+    /** Result of a balance check run on the Server phone. */
+    fun onBalanceResult(result: JSONObject) {}
 }
 
 enum class SyncState { IDLE, CONNECTING, CONNECTED, OFFLINE, REVOKED }
@@ -116,6 +120,9 @@ class SyncClient(
             if (approved && serverPin != null) put("pin", serverPin)
         }) == true
     }
+
+    /** Sends a raw protocol message (balance request, PIN response). False if not connected. */
+    fun sendMessage(text: String): Boolean = authenticated && socket?.send(text) == true
 
     /** Tells the server to forget this phone. Best effort: returns false if not connected. */
     fun sendUnpair(): Boolean {
@@ -246,6 +253,8 @@ class SyncClient(
             SyncProtocol.SEEN_ACK -> backend.confirmSeen(msg.optString("txKey"), msg.optLong("at"))
 
             SyncProtocol.APPROVAL_REQUEST -> if (authenticated) backend.onApprovalRequest(msg)
+            SyncProtocol.PIN_REQUEST -> if (authenticated) backend.onPinRequest(msg)
+            SyncProtocol.BALANCE_RESULT -> if (authenticated) backend.onBalanceResult(msg)
         }
     }
 

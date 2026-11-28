@@ -184,6 +184,8 @@ class MonitoringTest {
             rows.replaceAll { if (it.id == transaction.id) transaction else it }
         }
         override suspend fun deleteAll() = rows.clear()
+        override fun latestWithBalance(): Flow<TransactionEntity?> =
+            flowOf(rows.filter { !it.suspicious && it.balance != null }.maxByOrNull { it.timestamp })
         override suspend fun deleteByOrigin(origin: String) {
             rows.removeAll { it.origin == origin }
         }

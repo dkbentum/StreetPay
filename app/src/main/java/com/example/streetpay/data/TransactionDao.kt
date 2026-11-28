@@ -29,6 +29,10 @@ interface TransactionDao {
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()
 
+    /** Newest balance reported by a genuine (not suspicious) payment SMS, any date. */
+    @Query("SELECT * FROM transactions WHERE suspicious = 0 AND balance IS NOT NULL ORDER BY timestamp DESC LIMIT 1")
+    fun latestWithBalance(): Flow<TransactionEntity?>
+
     @Query("SELECT * FROM transactions WHERE transactionId = :transactionId LIMIT 1")
     suspend fun findByTransactionId(transactionId: String): TransactionEntity?
 

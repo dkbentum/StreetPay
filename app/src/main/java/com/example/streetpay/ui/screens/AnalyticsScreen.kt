@@ -30,6 +30,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.streetpay.ui.viewmodel.TransactionViewModel
 import com.example.streetpay.ussd.BalanceCheck
 import com.example.streetpay.ussd.UssdRunner
+import com.example.streetpay.ussd.BalanceView
+import com.example.streetpay.ussd.RemoteBalanceClient
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -44,32 +46,25 @@ fun AnalyticsScreen(
     // Suspicious messages (not from an official MoMo sender) never count as income.
     val transactions = allTransactions.filter { !it.suspicious }
 
-    val smsBalanceTx = transactions.sortedByDescending { it.timestamp }.find { it.balance != null }
+    // Backup proof: the newest balance from any genuine payment SMS, and the last check with MTN.
+    val lastSmsTx by viewModel.lastSmsBalance.collectAsState()
     val ussdSaved by BalanceCheck.saved.collectAsState()
     val runState by UssdRunner.state.collectAsState()
+    val remoteRunning by RemoteBalanceClient.running.collectAsState()
     val lastError by BalanceCheck.lastError.collectAsState()
-    val running = runState is UssdRunner.State.Running && (runState as UssdRunner.State.Running).procedureId.startsWith("check_balance")
+    val running = remoteRunning || runState is UssdRunner.State.Running || runState is UssdRunner.State.AwaitingPin
     LaunchedEffect(Unit) { BalanceCheck.load(context) }
 
-    // Newest of: balance from today's payment SMS, or the last USSD check.
-    val fromUssd = ussdSaved?.takeIf { s -> smsBalanceTx == null || s.at >= smsBalanceTx.timestamp }
-    val balanceText = when {
-        fromUssd != null -> "GHS %.2f".format(Locale.US, fromUssd.currentPesewas / 100.0)
-        smsBalanceTx?.balance != null -> "GHS %.2f".format(Locale.US, smsBalanceTx.balance)
-        else -> "N/A"
-    }
-    val balanceNote = when {
-        fromUssd != null -> "Checked ${time(fromUssd.at)}" +
-            (fromUssd.availablePesewas?.let { " · Available GHS %.2f".format(Locale.US, it / 100.0) } ?: "")
-        smsBalanceTx != null -> "From payment SMS at ${time(smsBalanceTx.timestamp)}"
-        else -> "Tap refresh to check with MTN"
-    }
+    val smsReading = lastSmsTx?.balance?.let { BalanceView.Reading(BalanceView.pesewas(it), lastSmsTx!!.timestamp) }
+    val ussdReading = ussdSaved?.let { BalanceView.Reading(it.currentPesewas, it.at) }
+    val view = BalanceView.compute(smsReading, ussdReading)
 
     // ---- first-run setup: PIN, call permission, accessibility ----
     var setup by remember { mutableStateOf<BalanceCheck.Blocker?>(null) }
+    val activity = remember { context.findFragmentActivity() }
     fun tryStart() {
         when (val b = BalanceCheck.blocker(context)) {
-            null -> BalanceCheck.start(context)
+            null -> activity?.let { BalanceCheck.start(it) }
             BalanceCheck.Blocker.ALREADY_RUNNING -> Unit
             else -> setup = b
         }
@@ -93,7 +88,14 @@ fun AnalyticsScreen(
     }
 
     when (setup) {
-        BalanceCheck.Blocker.NO_PIN -> MoMoPinFlow { saved -> setup = null; if (saved) tryStart() }
+        BalanceCheck.Blocker.NO_PIN, BalanceCheck.Blocker.PIN_NEEDS_RESAVE, BalanceCheck.Blocker.NO_LOCK ->
+            MoMoPinFlow { saved -> setup = null; if (saved) tryStart() }
+        BalanceCheck.Blocker.SERVER_USE_PAIRED_PHONE -> AlertDialog(
+            onDismissRequest = { setup = null },
+            title = { Text("Start from the paired phone") },
+            text = { Text("This is the server phone. Start the balance check from the paired phone: it gives the PIN with its fingerprint. Or save a MoMo PIN on this phone in Settings > Security.") },
+            confirmButton = { TextButton(onClick = { setup = null }) { Text("OK") } }
+        )
         BalanceCheck.Blocker.NO_CALL_PERMISSION -> AlertDialog(
             onDismissRequest = { setup = null },
             title = { Text("Allow calls") },
@@ -141,8 +143,20 @@ fun AnalyticsScreen(
                 .padding(16.dp)
         ) {
             BalanceCard(
-                value = balanceText,
-                note = if (running) "Checking with MTN..." else balanceNote,
+                value = view.mainPesewas?.let(::ghs) ?: "N/A",
+                source = when {
+                    running -> if (BalanceCheck.usesServer(context)) "Checking on the server phone..." else "Checking with MTN..."
+                    view.mainSource == "USSD check" -> "From the USSD check"
+                    view.mainSource == "last SMS" -> "From the last payment SMS"
+                    else -> "Tap refresh to check with MTN"
+                },
+                smsLine = smsReading?.let { "From last SMS: ${ghs(it.pesewas)} \u00b7 ${dateTime(it.at)}" } ?: "From last SMS: none yet",
+                ussdLine = ussdSaved?.let { s ->
+                    "Checked via USSD: ${ghs(s.currentPesewas)}" +
+                        (s.availablePesewas?.let { " (available ${ghs(it)})" } ?: "") +
+                        " \u00b7 ${dateTime(s.at)}" + if (s.viaServer) " \u00b7 server phone" else ""
+                } ?: "Checked via USSD: not yet",
+                mismatch = if (running) null else view.mismatchNote,
                 error = if (running) null else lastError?.let { "Couldn't check balance: $it" },
                 running = running,
                 onRefresh = { tryStart() }
@@ -157,10 +171,24 @@ fun AnalyticsScreen(
     }
 }
 
-private fun time(at: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(at))
+private fun ghs(pesewas: Long) = "GHS %d.%02d".format(pesewas / 100, pesewas % 100)
+
+private fun dateTime(at: Long): String {
+    val today = android.text.format.DateUtils.isToday(at)
+    return SimpleDateFormat(if (today) "'today' h:mm a" else "d MMM, h:mm a", Locale.getDefault()).format(Date(at))
+}
 
 @Composable
-private fun BalanceCard(value: String, note: String, error: String?, running: Boolean, onRefresh: () -> Unit) {
+private fun BalanceCard(
+    value: String,
+    source: String,
+    smsLine: String,
+    ussdLine: String,
+    mismatch: String?,
+    error: String?,
+    running: Boolean,
+    onRefresh: () -> Unit
+) {
     val spin = rememberInfiniteTransition(label = "spin")
     val angle by spin.animateFloat(
         initialValue = 0f, targetValue = 360f,
@@ -168,19 +196,33 @@ private fun BalanceCard(value: String, note: String, error: String?, running: Bo
         label = "angle"
     )
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Current Balance", fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary)
-                Text(text = value, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(text = note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "Current Balance", fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary)
+                    Text(text = value, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(text = source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = onRefresh, enabled = !running) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Check balance",
+                        modifier = if (running) Modifier.rotate(angle) else Modifier
+                    )
+                }
             }
-            IconButton(onClick = onRefresh, enabled = !running) {
-                Icon(
-                    Icons.Default.Refresh,
-                    contentDescription = "Check balance",
-                    modifier = if (running) Modifier.rotate(angle) else Modifier
-                )
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+            Text(smsLine, style = MaterialTheme.typography.bodyMedium)
+            Text(ussdLine, style = MaterialTheme.typography.bodyMedium)
+            mismatch?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFFB26A00))
+            }
+            error?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
     }

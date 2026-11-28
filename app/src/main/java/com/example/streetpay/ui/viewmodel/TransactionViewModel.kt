@@ -127,6 +127,10 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun unpairStandardPhone() = ServerSyncHost.unpair(getApplication())
 
+    /** Newest balance from any genuine payment SMS (not limited to the selected day). */
+    val lastSmsBalance: StateFlow<TransactionEntity?> =
+        dao.latestWithBalance().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** Live status of the Server-mode web dashboard (running, URL, error). */
     val serverState: StateFlow<StreetPayServerService.State> = StreetPayServerService.state
 

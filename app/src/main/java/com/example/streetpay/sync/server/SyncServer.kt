@@ -56,6 +56,10 @@ interface SyncServerBackend {
     fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean, pin: String?) {}
     /** The paired phone's connection ended (pending approvals must not wait for it). */
     fun onPairedDeviceDisconnected() {}
+    /** The paired phone asks this phone to check the MoMo balance. */
+    fun onBalanceRequest(requestId: String) {}
+    /** The paired phone answered a PIN request (sealed PIN, never logged or stored). */
+    fun onPinResponse(requestId: String, nonce: String, approved: Boolean, sealedPin: String?) {}
 }
 
 /** Asks the person holding the Server phone to allow a pairing (admin PIN on the phone). */
@@ -235,6 +239,14 @@ class SyncServer(
                     nonce = msg.optString("nonce"),
                     approved = msg.optString("decision") == "APPROVED",
                     pin = msg.optString("pin").takeIf { it.isNotBlank() }
+                )
+                SyncProtocol.BALANCE_REQUEST -> msg.optString("requestId").takeIf { it.isNotBlank() }
+                    ?.let { backend.onBalanceRequest(it) }
+                SyncProtocol.PIN_RESPONSE -> backend.onPinResponse(
+                    requestId = msg.optString("requestId"),
+                    nonce = msg.optString("nonce"),
+                    approved = msg.optString("decision") == "APPROVED",
+                    sealedPin = msg.optString("pin").takeIf { it.isNotBlank() }
                 )
                 SyncProtocol.UNPAIR -> {
                     backend.removePairedDevice()

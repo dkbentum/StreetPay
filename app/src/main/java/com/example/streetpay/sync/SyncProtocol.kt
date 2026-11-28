@@ -35,6 +35,11 @@ object SyncProtocol {
     /** Server mode asks the paired phone to approve an action; the paired phone answers. */
     const val APPROVAL_REQUEST = "approvalRequest"
     const val APPROVAL_RESPONSE = "approvalResponse"
+    /** Balance check run on the Server phone, started from the paired phone (which gives the PIN). */
+    const val BALANCE_REQUEST = "balanceRequest"
+    const val PIN_REQUEST = "pinRequest"
+    const val PIN_RESPONSE = "pinResponse"
+    const val BALANCE_RESULT = "balanceResult"
 
     // authFail reasons
     const val REASON_UNKNOWN_DEVICE = "unknown_device"

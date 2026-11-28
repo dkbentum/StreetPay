@@ -11,7 +11,6 @@ import android.provider.Settings
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
-import com.example.streetpay.SecurePinStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,9 +21,23 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 object UssdRunner {
     private const val TAG = "UssdRunner"
+    /** How long the PIN screen may wait for the paired phone's fingerprint approval. */
+    const val PIN_WAIT_MS = 60_000L
+
+    /** Where the PIN comes from for one run. It is never stored by the runner. */
+    sealed class PinSource {
+        /** Already unlocked on this phone (fingerprint); wiped when the run ends. */
+        class InMemory(val pin: CharArray) : PinSource()
+        /**
+         * Asked for at the PIN screen (Server mode: from the paired phone). [ask] gets the fee
+         * and must call back once with the PIN, or null and a reason.
+         */
+        class Remote(val ask: (feePesewas: Long, deliver: (CharArray?, String?) -> Unit) -> Unit) : PinSource()
+    }
 
     sealed class State {
         object Idle : State()
+        data class AwaitingPin(val procedureId: String) : State()
         data class Running(val procedureId: String, val step: String) : State()
         data class Done(val procedureId: String, val result: Map<String, String>, val at: Long) : State()
         data class Failed(val procedureId: String, val reason: String, val wrongPin: Boolean, val at: Long) : State()
@@ -40,6 +53,8 @@ object UssdRunner {
         var lastAnsweredSignature: String? = null,
         val startedAt: Long = SystemClock.elapsedRealtime(),
         var screenSince: Long = SystemClock.elapsedRealtime(),
+        val pinSource: PinSource,
+        var waitingForPin: Boolean = false,
         val onFinished: (State) -> Unit
     )
 
@@ -59,10 +74,19 @@ object UssdRunner {
      * already going, or the call couldn't be placed. [phoneAccount] picks the SIM on dual-SIM phones.
      */
     @Synchronized
-    fun start(context: Context, procedure: UssdProcedure, phoneAccount: PhoneAccountHandle?, onFinished: (State) -> Unit): Boolean {
-        if (session != null) return false
+    fun start(
+        context: Context,
+        procedure: UssdProcedure,
+        phoneAccount: PhoneAccountHandle?,
+        pinSource: PinSource,
+        onFinished: (State) -> Unit
+    ): Boolean {
+        if (session != null) {
+            (pinSource as? PinSource.InMemory)?.pin?.fill('0')
+            return false
+        }
         val app = context.applicationContext
-        val s = Session(procedure, app, onFinished = onFinished)
+        val s = Session(procedure, app, pinSource = pinSource, onFinished = onFinished)
         session = s
         _state.value = State.Running(procedure.id, procedure.steps.first().name)
         return try {
@@ -84,9 +108,11 @@ object UssdRunner {
             val s = session ?: return@postDelayed
             val now = SystemClock.elapsedRealtime()
             when {
-                now - s.startedAt > s.procedure.totalTimeoutMs ->
+                now - s.startedAt > s.procedure.totalTimeoutMs + (if (s.pinSource is PinSource.Remote) PIN_WAIT_MS else 0) ->
                     abort("It took too long. Nothing was changed.", null)
-                now - s.screenSince > s.procedure.screenTimeoutMs ->
+                s.waitingForPin && now - s.screenSince > PIN_WAIT_MS ->
+                    abort("The PIN wasn't given in time. Nothing was paid.", null)
+                !s.waitingForPin && now - s.screenSince > s.procedure.screenTimeoutMs ->
                     abort("MTN didn't answer in time.", null)
                 else -> scheduleTimeoutCheck()
             }
@@ -96,6 +122,7 @@ object UssdRunner {
     /** Called by the accessibility service for every screen of the phone's USSD dialog. */
     fun onScreen(service: TransPayUssdService, screen: UssdScreen) {
         val s = session ?: return
+        if (s.waitingForPin) return
         val signature = screen.normalized
         // Don't react to our own answer still being on screen.
         if (signature == s.lastAnsweredSignature) return
@@ -103,22 +130,33 @@ object UssdRunner {
         when (val d = UssdEngine.decide(s.procedure, s.stepIndex, screen)) {
             UssdDecision.Wait -> Unit
             is UssdDecision.Respond -> {
-                val text = if (d.pin) SecurePinStore.getPin(s.appContext) else d.text
-                if (text.isNullOrEmpty()) {
-                    service.cancelDialog()
-                    finish(State.Failed(s.procedure.id, "No MoMo PIN saved. Set it in Settings > Security.", false, System.currentTimeMillis()), service)
+                if (!d.pin) {
+                    send(s, service, d.text.orEmpty(), signature, d.next)
                     return
                 }
-                val sent = service.answer(text)
-                if (!sent) {
-                    service.cancelDialog()
-                    finish(State.Failed(s.procedure.id, "Couldn't type into the MTN box.", false, System.currentTimeMillis()), service)
-                    return
+                when (val source = s.pinSource) {
+                    is PinSource.InMemory -> send(s, service, String(source.pin), signature, d.next)
+                    is PinSource.Remote -> {
+                        s.waitingForPin = true
+                        s.screenSince = SystemClock.elapsedRealtime()
+                        _state.value = State.AwaitingPin(s.procedure.id)
+                        val fee = UssdEngine.amountAfter("Fee is", screen.text) ?: 0L
+                        source.ask(fee) { pin, reason ->
+                            handler.post {
+                                if (session !== s || !s.waitingForPin) { pin?.fill('0'); return@post }
+                                s.waitingForPin = false
+                                val svc = TransPayUssdService.instance
+                                if (pin == null || svc == null) {
+                                    svc?.cancelDialog()
+                                    finish(State.Failed(s.procedure.id, reason ?: "Not approved on the paired phone.", false, System.currentTimeMillis()), svc)
+                                } else {
+                                    send(s, svc, String(pin), signature, d.next)
+                                    pin.fill('0')
+                                }
+                            }
+                        }
+                    }
                 }
-                s.lastAnsweredSignature = signature
-                s.stepIndex = d.next
-                s.screenSince = SystemClock.elapsedRealtime()
-                _state.value = State.Running(s.procedure.id, s.procedure.steps.getOrNull(d.next)?.name ?: "Finishing")
             }
             is UssdDecision.Finish -> {
                 service.closeDialog()
@@ -129,6 +167,18 @@ object UssdRunner {
                 finish(State.Failed(s.procedure.id, d.reason, d.wrongPin, System.currentTimeMillis()), service)
             }
         }
+    }
+
+    private fun send(s: Session, service: TransPayUssdService, text: String, signature: String, next: Int) {
+        if (text.isEmpty() || !service.answer(text)) {
+            service.cancelDialog()
+            finish(State.Failed(s.procedure.id, "Couldn't type into the MTN box.", false, System.currentTimeMillis()), service)
+            return
+        }
+        s.lastAnsweredSignature = signature
+        s.stepIndex = next
+        s.screenSince = SystemClock.elapsedRealtime()
+        _state.value = State.Running(s.procedure.id, s.procedure.steps.getOrNull(next)?.name ?: "Finishing")
     }
 
     /** Stops the run from outside (timeout, user cancel). */
@@ -143,6 +193,7 @@ object UssdRunner {
         val s = session ?: return
         session = null
         handler.removeCallbacksAndMessages(null)
+        (s.pinSource as? PinSource.InMemory)?.pin?.fill('0') // wipe the PIN as soon as the run ends
         _state.value = result
         Log.i(TAG, "${s.procedure.id} finished: ${result::class.simpleName}") // never logs screen text or amounts
         s.onFinished(result)

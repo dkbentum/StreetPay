@@ -153,6 +153,16 @@ object StandardSyncManager {
 
     fun reconnectNow() = client?.reconnectNow()
 
+    val isConnected: Boolean get() = _status.value.state == SyncState.CONNECTED
+
+    fun sendMessage(text: String): Boolean = client?.sendMessage(text) == true
+
+    /** Seals the PIN for one Server-phone request with this pairing's secret (see RemotePinCrypto). */
+    fun sealPin(context: Context, requestId: String, nonce: String, pin: CharArray): String? {
+        val secret = secure(context).getString(KEY_SECRET, null)?.let(SyncProtocol::unhex) ?: return null
+        return com.example.streetpay.ussd.RemotePinCrypto.seal(secret, requestId, nonce, pin)
+    }
+
     /** Answer to the Server phone's approval request. False if not connected (it then expires there). */
     fun sendApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean, serverPin: String? = null): Boolean =
         client?.sendApprovalResponse(requestId, runId, nonce, approved, serverPin) == true
@@ -239,6 +249,12 @@ object StandardSyncManager {
             secure(context).edit().putString(KEY_SERVER_NAME, serverName).apply()
             _status.value = _status.value.copy(serverName = serverName)
         }
+
+        override fun onPinRequest(request: JSONObject) =
+            com.example.streetpay.ussd.RemoteBalanceClient.onPinRequest(request, _status.value.serverName ?: "the server phone")
+
+        override fun onBalanceResult(result: JSONObject) =
+            com.example.streetpay.ussd.RemoteBalanceClient.onResult(context, result)
 
         override fun onApprovalRequest(request: JSONObject) {
             AuthorizationManager.onRemoteRequest(request)

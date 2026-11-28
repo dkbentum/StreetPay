@@ -895,12 +895,12 @@ fun SettingsScreen(
                 // MoMo PIN for USSD balance checks (owner's choice to store it; encrypted, admin-PIN protected).
                 var momoPinOpen by remember { mutableStateOf(false) }
                 var momoPinRefresh by remember { mutableIntStateOf(0) }
-                val hasMoMoPin = remember(momoPinRefresh) { com.example.streetpay.SecurePinStore.getPin(context) != null }
+                val hasMoMoPin = remember(momoPinRefresh) { com.example.streetpay.ussd.MoMoPinVault.hasSaved(context) }
                 if (momoPinOpen) MoMoPinFlow { momoPinOpen = false; momoPinRefresh++ }
                 SettingsNavRow(
                     icon = Icons.Default.Pin,
                     title = "MoMo PIN",
-                    supporting = if (hasMoMoPin) "Saved (encrypted). Used only for balance checks you start"
+                    supporting = if (hasMoMoPin) "Saved, locked with your fingerprint. Used only for balance checks you start"
                     else "Needed to check your balance with MTN",
                     value = if (hasMoMoPin) "Change" else "Set",
                     onClick = { momoPinOpen = true }

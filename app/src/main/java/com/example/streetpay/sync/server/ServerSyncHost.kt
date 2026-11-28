@@ -221,7 +221,18 @@ object ServerSyncHost {
         override fun onApprovalResponse(requestId: String, runId: String, nonce: String, approved: Boolean, pin: String?) =
             AuthorizationManager.onPairedResponse(context, requestId, runId, nonce, approved, pin)
 
-        override fun onPairedDeviceDisconnected() = AuthorizationManager.onPairedDisconnected(context)
+        override fun onPairedDeviceDisconnected() {
+            AuthorizationManager.onPairedDisconnected(context)
+            com.example.streetpay.ussd.ServerBalanceCheck.onPairedDisconnected()
+        }
+
+        override fun onBalanceRequest(requestId: String) =
+            com.example.streetpay.ussd.ServerBalanceCheck.onRequest(context, requestId)
+
+        override fun onPinResponse(requestId: String, nonce: String, approved: Boolean, sealedPin: String?) {
+            val secret = pairedDevice()?.secretHex?.let(SyncProtocol::unhex) ?: return
+            com.example.streetpay.ussd.ServerBalanceCheck.onPinResponse(requestId, nonce, approved, sealedPin, secret)
+        }
 
         override suspend fun applySeen(txKey: String, seen: Boolean, at: Long): Boolean {
             val dao = db.transactionDao()
