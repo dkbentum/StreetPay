@@ -13,7 +13,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = (id) => document.getElementById(id);
-const SCREENS = ["screen-link", "screen-wait", "screen-none", "screen-lock", "screen-removed", "screen-main"];
+const SCREENS = ["screen-ios-install", "screen-link", "screen-wait", "screen-none", "screen-lock", "screen-removed", "screen-main"];
 const show = (id) => SCREENS.forEach((s) => $(s).classList.toggle("hidden", s !== id));
 const STORE = "transpay.web.v1";
 const PBKDF2_ITERATIONS = 310000;
@@ -90,17 +90,97 @@ const stop = () => { unsubs.forEach((u) => u()); unsubs = []; };
 // ---------------- start ----------------
 async function start() {
   if (!window.TRANSPAY_FIREBASE_CONFIG) { show("screen-none"); return; }
-  const m = location.hash.match(/^#link=([0-9a-f]+)\.([A-Za-z0-9_-]+)$/);
+  const m = location.hash.match(LINK_RE);
   if (m) {
     history.replaceState(null, "", location.pathname); // the key must not stay in the address bar
     const k = unb64url(m[2]);
-    if (k.length === 32) { showLink(m[1], k); return; }
+    if (k.length === 32) {
+      // iPhone Safari and Home Screen apps don't share storage: offer to install first and carry the link over.
+      if (isIOS() && !isStandalone()) showIosInstall(m[1], k, m[0]); else showLink(m[1], k);
+      return;
+    }
   }
   const s = load();
   if (!s) { show("screen-none"); return; }
   if (s.status === "pending") { showWait(); return; }
   showLock();
 }
+
+// ---------------- installing as an app ----------------
+const LINK_RE = /#link=([0-9a-f]+)\.([A-Za-z0-9_-]+)$/;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let installPrompt = null; // Android/desktop Chrome: the browser's own install dialog
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js", { scope: "/app/" }).catch((err) => console.warn("Service worker", err));
+}
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  refreshInstallButtons();
+});
+window.addEventListener("appinstalled", () => { installPrompt = null; refreshInstallButtons(); });
+
+function refreshInstallButtons() {
+  const canPrompt = !!installPrompt && !isStandalone();
+  const iosGuide = isIOS() && !isStandalone();
+  $("btn-install").classList.toggle("hidden", !(canPrompt || iosGuide));
+  $("btn-install-none").classList.toggle("hidden", !(canPrompt || iosGuide));
+  $("paste-box").classList.toggle("hidden", !(isIOS() && isStandalone()));
+}
+
+async function installApp() {
+  if (installPrompt) {
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => null);
+    installPrompt = null;
+    refreshInstallButtons();
+    return;
+  }
+  if (isIOS()) {
+    const box = el("div");
+    box.append(el("h2", null, "Add TransPay to your Home Screen"),
+      el("p", null, "1. On the server phone, show a new QR code (Settings › Web devices › Link a web device) and scan it with this iPhone's camera."),
+      el("p", null, "2. On the page that opens, tap Copy link, then Share ⬆︎ › Add to Home Screen."),
+      el("p", null, "3. Open TransPay from your Home Screen and tap Paste link."),
+      el("p", "small", "An iPhone keeps the Home Screen app separate from Safari, so the app is linked on its own. You can then unlink Safari."));
+    openModal(box, row(btn("OK", null, closeModal)));
+  }
+}
+$("btn-install").onclick = installApp;
+$("btn-install-none").onclick = installApp;
+
+function showIosInstall(sid, k, fragment) {
+  const linkUrl = location.origin + "/app/" + fragment;
+  $("ios-copied").textContent = "";
+  show("screen-ios-install");
+  $("ios-copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(linkUrl);
+      $("ios-copied").textContent = "Link copied. Now tap Share ⬆︎ › Add to Home Screen.";
+    } catch {
+      $("ios-copied").textContent = "Couldn't copy. Use Safari instead below.";
+    }
+  };
+  $("ios-safari").onclick = () => showLink(sid, k);
+}
+
+// Home Screen app on iPhone: take the link copied in Safari.
+$("btn-paste").onclick = async () => {
+  $("paste-error").textContent = "";
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    const m = text.match(LINK_RE);
+    const k = m && unb64url(m[2]);
+    if (!m || k.length !== 32) { $("paste-error").textContent = "That isn't a TransPay link. Copy it again from Safari."; return; }
+    navigator.clipboard.writeText("").catch(() => {}); // don't leave the key on the clipboard
+    showLink(m[1], k);
+  } catch {
+    $("paste-error").textContent = "Couldn't read the copied link. Tap Paste when iPhone asks.";
+  }
+};
 
 // ---------------- linking ----------------
 function showLink(sid, k) {
@@ -583,4 +663,5 @@ function finishSend(m) {
   }
 }
 
+refreshInstallButtons();
 start().catch((err) => { console.error(err); show("screen-none"); });

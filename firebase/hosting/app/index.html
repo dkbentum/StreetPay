@@ -10,8 +10,8 @@
   <meta name="apple-mobile-web-app-title" content="TransPay">
   <title>TransPay</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="apple-touch-icon" href="icon-512.png">
-  <link rel="icon" href="icon-512.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -36,6 +36,21 @@
     </form>
   </section>
 
+  <!-- iPhone/iPad in Safari, opened from the QR: install first, then carry the link into the app -->
+  <section id="screen-ios-install" class="screen center hidden">
+    <img src="icon-512.png" alt="" class="logo">
+    <h1>Get the TransPay app</h1>
+    <p>Use TransPay like an app on this iPhone. It takes 3 steps:</p>
+    <ol class="steps">
+      <li><button id="ios-copy" type="button">1. Copy link</button></li>
+      <li>2. Tap <strong>Share</strong> <span class="share-ico">⬆︎</span> below, then <strong>Add to Home Screen</strong>.</li>
+      <li>3. Open <strong>TransPay</strong> from your Home Screen and tap <strong>Paste link</strong>.</li>
+    </ol>
+    <p id="ios-copied" class="hint"></p>
+    <p class="hint">The link works for 10 minutes. Then show a new QR code on the server phone.</p>
+    <button id="ios-safari" class="secondary" type="button">Use in Safari instead</button>
+  </section>
+
   <!-- Waiting for the server phone to approve -->
   <section id="screen-wait" class="screen center hidden">
     <img src="icon-512.png" alt="" class="logo pulse">
@@ -50,6 +65,12 @@
     <img src="icon-512.png" alt="" class="logo">
     <h1>TransPay</h1>
     <p>To link this device, open <strong>Settings › Web devices › Link a web device</strong> on the TransPay server phone and scan the QR code with this device's camera.</p>
+    <div id="paste-box" class="panel hidden">
+      <p class="hint">Copied the link in Safari? Paste it here.</p>
+      <button id="btn-paste" type="button">Paste link</button>
+      <p id="paste-error" class="error"></p>
+    </div>
+    <button id="btn-install-none" class="secondary hidden" type="button">Install TransPay as an app</button>
   </section>
 
   <!-- Locked -->
@@ -78,6 +99,7 @@
     <header class="top">
       <div class="brand"><img src="icon-512.png" alt="" class="mini">TransPay</div>
       <div class="top-actions">
+        <button id="btn-install" class="install hidden" type="button">Install app</button>
         <span id="conn" class="pill">Connecting…</span>
         <button id="btn-menu" class="icon" aria-label="Menu">⋮</button>
       </div>

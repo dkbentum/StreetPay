@@ -141,3 +141,10 @@ button.round.spin { animation: spin .9s linear infinite; }
 .progress { height: 6px; border-radius: 3px; background: #e6ece6; overflow: hidden; margin: 14px 0; }
 .progress > div { height: 100%; width: 40%; background: var(--gold); border-radius: 3px; animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+/* Install as an app */
+.steps { list-style: none; padding: 0; margin: 12px 0; width: 100%; max-width: 380px; text-align: left; }
+.steps li { margin: 12px 0; font-size: 1rem; }
+.share-ico { display: inline-block; padding: 0 4px; border: 1px solid rgba(255,255,255,.6); border-radius: 6px; }
+button.install { width: auto; padding: 6px 12px; font-size: .8rem; }
+#paste-box { text-align: center; }
