@@ -95,6 +95,14 @@ class UssdSendCashTest {
     }
 
     @Test
+    fun pinScreenAsTheTecnoReadsIt() {
+        // Real text from the owner's TECNO: buttons first, and no "Enter".
+        val tecno = UssdScreen("Cancel\nSend\nMM PIN or 2 to cancel.", true)
+        assertTrue(respond(7, tecno).pin) // straight after the summary
+        assertTrue(respond(8, tecno).pin)
+    }
+
+    @Test
     fun unknownScreenFailureQuotesMtn() {
         val d = UssdEngine.decide(proc, 7, UssdScreen("Choose 1) Confirm 2) Cancel", true)) as UssdDecision.Fail
         assertTrue(d.reason.contains("MTN showed: \"Choose 1) Confirm 2) Cancel\""))

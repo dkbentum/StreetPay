@@ -302,11 +302,12 @@ object MtnProcedures {
                 // "#" only turns the page; nothing moves without the PIN.
                 UssdStep(
                     "Summary page 2",
-                    { it.has("for next") && it.hasAny("fee", "tax", "total amount", "reference", "e-levy", "levy") && !it.has("enter mm pin") && !it.has("transfer to") },
+                    { it.has("for next") && it.hasAny("fee", "tax", "total amount", "reference", "e-levy", "levy") && !it.has("mm pin") && !it.has("transfer to") },
                     UssdReply.Enter("#"),
                     optional = true
                 ),
-                UssdStep("PIN", { it.has("enter mm pin") }, UssdReply.EnterPin),
+                // "Enter MM PIN or 2 to cancel" (the TECNO reads it as "MM PIN or 2 to cancel.")
+                UssdStep("PIN", { it.has("enter mm pin") || it.has("mm pin", "2 to cancel") }, UssdReply.EnterPin),
                 // "You have sent GHS 0.01 to SANDRA ESSANDOH BENTUM. Fee: GHS 0.00. Tax: GHS 0.00.
                 //  Message test. Your Balance is GHS 0.03. Transaction ID # for next"
                 UssdStep(
