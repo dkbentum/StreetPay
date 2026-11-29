@@ -122,7 +122,9 @@ object UssdEngine {
         if (previous != null && previous.matches(screen)) return UssdDecision.Wait
         if (LOADING.any { screen.normalized.contains(it) } && !screen.hasInput) return UssdDecision.Wait
         if (FAILURE.any { screen.normalized.contains(it) }) return UssdDecision.Fail("MTN replied: ${screen.text.trim().take(120)}")
-        return UssdDecision.Fail("The MTN menu looked different from expected, so TransPay stopped without choosing anything.")
+        // The person can't see MTN's screen behind the cover: say what it was so it can be added.
+        val shown = screen.text.replace(Regex("\\s+"), " ").trim().take(220)
+        return UssdDecision.Fail("The MTN menu looked different from expected, so TransPay stopped without choosing anything. MTN showed: \"$shown\"")
     }
 
     // ---------------- helpers used by procedures ----------------
@@ -296,6 +298,14 @@ object MtnProcedures {
                     }, answer = "#")
                 ),
                 // "Enter MM PIN or 2 to cancel"
+                // Longer summaries can run onto a second page ("... Total Amount is GHS 50.00. # for next").
+                // "#" only turns the page; nothing moves without the PIN.
+                UssdStep(
+                    "Summary page 2",
+                    { it.has("for next") && it.hasAny("fee", "tax", "total amount", "reference", "e-levy", "levy") && !it.has("enter mm pin") && !it.has("transfer to") },
+                    UssdReply.Enter("#"),
+                    optional = true
+                ),
                 UssdStep("PIN", { it.has("enter mm pin") }, UssdReply.EnterPin),
                 // "You have sent GHS 0.01 to SANDRA ESSANDOH BENTUM. Fee: GHS 0.00. Tax: GHS 0.00.
                 //  Message test. Your Balance is GHS 0.03. Transaction ID # for next"

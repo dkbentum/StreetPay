@@ -48,11 +48,11 @@ class UssdSendCashTest {
         assertEquals("0", c.data[MtnProcedures.KEY_FEE])
         assertEquals("1", c.data[MtnProcedures.KEY_TOTAL])
 
-        val p = respond(7, pin)
+        val p = respond(8, pin)
         assertTrue(p.pin)
         assertFalse(p.commits)
 
-        val s = respond(8, sent)
+        val s = respond(9, sent)
         assertEquals("#", s.text)
         assertTrue(s.commits)
         assertEquals("SANDRA ESSANDOH BENTUM", s.captured[MtnProcedures.KEY_SENT_NAME])
@@ -60,7 +60,7 @@ class UssdSendCashTest {
         assertEquals("3", s.captured[MtnProcedures.KEY_BALANCE])
         assertNull(s.captured[MtnProcedures.KEY_TRANSACTION_ID]) // "Transaction ID # for next" has no ID yet
 
-        val f = UssdEngine.decide(proc, 9, idPage) as UssdDecision.Finish
+        val f = UssdEngine.decide(proc, 10, idPage) as UssdDecision.Finish
         assertEquals("76543210987", f.result[MtnProcedures.KEY_TRANSACTION_ID])
     }
 
@@ -84,6 +84,20 @@ class UssdSendCashTest {
     fun unreadableAmountShowsMtnText() {
         val d = UssdEngine.decide(proc, 6, UssdScreen("Transfer to KOFI for one cedi. Total Amount is due", true)) as UssdDecision.Fail
         assertTrue(d.reason.contains("MTN showed: \"Transfer to KOFI"))
+    }
+
+    @Test
+    fun secondSummaryPageIsTurnedThenPin() {
+        val page2 = UssdScreen("Tax amount is GHS 0.50. Total Amount is GHS 50.50. # for next", true)
+        assertEquals("#", respond(7, page2).text)
+        assertTrue(respond(7, pin).pin) // no second page: straight to the PIN
+        assertEquals(UssdDecision.Wait, UssdEngine.decide(proc, 7, summary)) // summary still showing
+    }
+
+    @Test
+    fun unknownScreenFailureQuotesMtn() {
+        val d = UssdEngine.decide(proc, 7, UssdScreen("Choose 1) Confirm 2) Cancel", true)) as UssdDecision.Fail
+        assertTrue(d.reason.contains("MTN showed: \"Choose 1) Confirm 2) Cancel\""))
     }
 
     @Test
@@ -126,7 +140,7 @@ class UssdSendCashTest {
 
     @Test
     fun wrongPinIsReported() {
-        val d = UssdEngine.decide(proc, 8, UssdScreen("Wrong PIN. Try again", true)) as UssdDecision.Fail
+        val d = UssdEngine.decide(proc, 9, UssdScreen("Wrong PIN. Try again", true)) as UssdDecision.Fail
         assertTrue(d.wrongPin)
     }
 

@@ -21,7 +21,7 @@ class UssdCoverTest {
 
     @Test
     fun cancelIsOffAfterPin() {
-        val c = UssdCover.build(send, 8, pinSent = true, awaitingConfirm = false, awaitingPin = false, serverMode = false)
+        val c = UssdCover.build(send, 9, pinSent = true, awaitingConfirm = false, awaitingPin = false, serverMode = false)
         assertFalse(c.canCancel)
         assertEquals(UssdCover.AFTER_PIN, c.detail)
     }
