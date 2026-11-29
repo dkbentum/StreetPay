@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.streetpay.ui.viewmodel.TransactionViewModel
 import com.example.streetpay.ussd.BalanceCheck
 import com.example.streetpay.ussd.UssdRunner
+import com.example.streetpay.ussd.MtnProcedures
 import com.example.streetpay.ussd.BalanceView
 import com.example.streetpay.ussd.RemoteBalanceClient
 import java.text.SimpleDateFormat
@@ -52,7 +53,7 @@ fun AnalyticsScreen(
     val runState by UssdRunner.state.collectAsState()
     val remoteRunning by RemoteBalanceClient.running.collectAsState()
     val lastError by BalanceCheck.lastError.collectAsState()
-    val running = remoteRunning || runState is UssdRunner.State.Running || runState is UssdRunner.State.AwaitingPin
+    val running = remoteRunning || (runState as? UssdRunner.State.Running)?.procedureId == MtnProcedures.checkBalance.id || runState is UssdRunner.State.AwaitingPin
     LaunchedEffect(Unit) { BalanceCheck.load(context) }
 
     val smsReading = lastSmsTx?.balance?.let { BalanceView.Reading(BalanceView.pesewas(it), lastSmsTx!!.timestamp) }

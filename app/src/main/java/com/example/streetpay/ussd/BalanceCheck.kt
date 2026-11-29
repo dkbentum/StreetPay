@@ -114,6 +114,11 @@ object BalanceCheck {
         log(context, at, ok = true, note = "via server phone")
     }
 
+    /** The balance MTN showed after a payment (e.g. Send Cash's "Your Balance is GHS ..."). */
+    fun recordBalanceFromUssd(context: Context, currentPesewas: Long, at: Long) {
+        save(context, Saved(currentPesewas, null, at))
+    }
+
     fun setError(reason: String) { _lastError.value = reason }
     fun clearError() { _lastError.value = null }
 

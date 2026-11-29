@@ -25,6 +25,9 @@ import com.example.streetpay.actions.*
 import com.example.streetpay.contacts.ContactEntity
 import com.example.streetpay.contacts.ContactKind
 import com.example.streetpay.ui.screens.settings.*
+import com.example.streetpay.ui.screens.findFragmentActivity
+import com.example.streetpay.ussd.UssdRunner
+import androidx.compose.ui.platform.LocalContext
 import com.example.streetpay.ui.viewmodel.ActionsViewModel
 import com.example.streetpay.ui.viewmodel.SafetyViewModel
 import com.example.streetpay.safety.AlertChannel
@@ -170,7 +173,10 @@ fun ActionFormScreen(
                 }
             }
             FormField(name, "Name", errors[Fields.NAME]) { name = it; pickedId = null }
-            FormField(phone, "Phone number", errors[Fields.PHONE], KeyboardType.Phone) { phone = it; pickedId = null }
+            FormField(phone, "Phone number", errors[Fields.PHONE], KeyboardType.Phone) {
+                phone = it; pickedId = null
+                GhanaNetworks.detect(it)?.let { detected -> network = detected } // from the number's prefix
+            }
             Column {
                 Text("Network", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -330,9 +336,42 @@ fun ActionRunScreen(runId: String, viewModel: ActionsViewModel, safetyViewModel:
                     }
                 }
             }
+            if (status == RunStatus.RUNNING) {
+                val ussd by UssdRunner.state.collectAsState()
+                val step = when (val u = ussd) {
+                    is UssdRunner.State.Running -> u.step
+                    is UssdRunner.State.AwaitingConfirm -> "Check the name MTN shows and confirm"
+                    is UssdRunner.State.AwaitingPin -> "Waiting for the PIN"
+                    else -> null
+                }
+                step?.let {
+                    SettingsSection(title = "MTN") {
+                        SettingsRow(icon = Icons.Default.Sync, title = it, supporting = "Don't touch the phone until it finishes.")
+                    }
+                }
+            }
             RunDetails(r)
+            val sendable = status == RunStatus.READY && ActionCoordinator.executor.isConfigured("${r.actionId}:${r.network}")
+            val context = LocalContext.current
+            var sendError by remember(runId) { mutableStateOf<String?>(null) }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!status.isFinal && status != RunStatus.RUNNING && status != RunStatus.READY) {
+                if (sendable) {
+                    Button(
+                        onClick = {
+                            sendError = null
+                            val activity = context.findFragmentActivity()
+                            if (activity == null) sendError = "Couldn't open the fingerprint check."
+                            else MtnUssdExecutor.sendNow(activity, r.id) { sendError = it }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Send now")
+                    }
+                    sendError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                }
+                if (!status.isFinal && status != RunStatus.RUNNING && (status != RunStatus.READY || sendable)) {
                     OutlinedButton(onClick = { viewModel.cancelRun(r.id) }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
                 }
                 Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
@@ -365,7 +404,7 @@ private fun statusTitle(s: RunStatus) = when (s) {
     RunStatus.DRAFT -> "Checking"
     RunStatus.AWAITING_AUTHORIZATION -> "Waiting for approval"
     RunStatus.AUTHORIZED -> "Approved"
-    RunStatus.READY -> "Approved, not sent"
+    RunStatus.READY -> "Approved, not sent yet"
     RunStatus.RUNNING -> "Sending"
     RunStatus.SUCCEEDED -> "Completed"
     RunStatus.FAILED -> "Failed"

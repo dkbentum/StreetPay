@@ -32,7 +32,7 @@ object ActionCoordinator {
     val preflightChecks: List<PreflightCheck> = listOf(LimitCheck, BackBoxCheck)
 
     /** Phase 5 replaces this with the real USSD executor. */
-    var executor: UssdExecutor = NotConfiguredUssdExecutor
+    var executor: UssdExecutor = MtnUssdExecutor
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -140,8 +140,9 @@ object ActionCoordinator {
                 set(RunStatus.READY, executor.notConfiguredMessage(action, run.network))
                 return
             }
-            // TODO(Phase 5): set RUNNING, execute the USSD procedure, verify the outcome, then
-            // SUCCEEDED or FAILED. Until then this point is never reached.
+            // Real steps exist: wait for "Send now" + fingerprint on the run screen (the PIN can
+            // only be unlocked in the foreground). MtnUssdExecutor takes it from here.
+            set(RunStatus.READY, MtnUssdExecutor.READY_MESSAGE)
         } catch (e: Exception) {
             Log.e(TAG, "Action run failed", e)
             set(RunStatus.FAILED, "Something went wrong. Nothing was sent.")

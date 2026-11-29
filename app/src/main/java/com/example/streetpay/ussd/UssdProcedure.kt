@@ -19,7 +19,16 @@ data class UssdStep(
     val matches: (UssdScreen) -> Boolean,
     val reply: UssdReply,
     /** Optional safety check; returns a reason to stop, or null to continue. */
-    val guard: ((UssdScreen) -> String?)? = null
+    val guard: ((UssdScreen) -> String?)? = null,
+    /** The network sometimes skips this screen; then the next step's screen is accepted. */
+    val optional: Boolean = false,
+    /** Values to keep from this screen (e.g. the success message's details). */
+    val capture: ((UssdScreen) -> Map<String, String>?)? = null,
+    /**
+     * Reaching this screen means the money has moved. After it, any problem still ends as a
+     * success (with what was read), never as "failed".
+     */
+    val commits: Boolean = false
 )
 
 sealed class UssdReply {
@@ -29,6 +38,11 @@ sealed class UssdReply {
     object EnterPin : UssdReply()
     /** Read the result from this screen, then close the dialog. */
     data class Finish(val read: (UssdScreen) -> Map<String, String>?) : UssdReply()
+    /**
+     * Pause: show what [read] found (e.g. the recipient's name from MTN) to a person. Only if they
+     * approve is [answer] typed; otherwise the session is cancelled.
+     */
+    data class Confirm(val read: (UssdScreen) -> Map<String, String>?, val answer: String) : UssdReply()
 }
 
 /** What the USSD dialog shows right now. */
@@ -42,7 +56,15 @@ data class UssdScreen(val text: String, val hasInput: Boolean) {
 
 sealed class UssdDecision {
     /** Answer and move to step [next]. [pin] = type the stored PIN instead of [text]. */
-    data class Respond(val text: String?, val pin: Boolean, val next: Int) : UssdDecision()
+    data class Respond(
+        val text: String?,
+        val pin: Boolean,
+        val next: Int,
+        val captured: Map<String, String> = emptyMap(),
+        val commits: Boolean = false
+    ) : UssdDecision()
+    /** Ask a person to approve [data]; on approval type [answer] and go to [next]. */
+    data class Confirm(val data: Map<String, String>, val answer: String, val next: Int) : UssdDecision()
     data class Finish(val result: Map<String, String>) : UssdDecision()
     /** Stop, close the dialog, report [reason]. [wrongPin] = never retry automatically. */
     data class Fail(val reason: String, val wrongPin: Boolean = false) : UssdDecision()
@@ -73,12 +95,24 @@ object UssdEngine {
 
         if (step.matches(screen)) {
             step.guard?.invoke(screen)?.let { return UssdDecision.Fail(it) }
+            val captured = step.capture?.invoke(screen).orEmpty()
             return when (val reply = step.reply) {
-                is UssdReply.Enter -> if (screen.hasInput) UssdDecision.Respond(reply.text, pin = false, next = stepIndex + 1) else UssdDecision.Wait
-                UssdReply.EnterPin -> if (screen.hasInput) UssdDecision.Respond(null, pin = true, next = stepIndex + 1) else UssdDecision.Wait
-                is UssdReply.Finish -> reply.read(screen)?.let { UssdDecision.Finish(it) }
+                is UssdReply.Enter -> if (screen.hasInput) UssdDecision.Respond(reply.text, false, stepIndex + 1, captured, step.commits) else UssdDecision.Wait
+                UssdReply.EnterPin -> if (screen.hasInput) UssdDecision.Respond(null, true, stepIndex + 1, captured, step.commits) else UssdDecision.Wait
+                is UssdReply.Finish -> reply.read(screen)?.let { UssdDecision.Finish(captured + it) }
                     ?: UssdDecision.Fail("Couldn't read the result")
+                is UssdReply.Confirm -> when {
+                    !screen.hasInput -> UssdDecision.Wait
+                    else -> reply.read(screen)?.let { UssdDecision.Confirm(captured + it, reply.answer, stepIndex + 1) }
+                        ?: UssdDecision.Fail("Couldn't read the details on the MTN summary, so TransPay stopped.")
+                }
             }
+        }
+
+        // An optional screen that didn't appear: try the next step instead.
+        if (step.optional) {
+            val next = procedure.steps.getOrNull(stepIndex + 1)
+            if (next != null && next.matches(screen)) return decide(procedure, stepIndex + 1, screen)
         }
 
         // Our previous answer may still be showing while the next screen loads.
@@ -155,4 +189,139 @@ object MtnProcedures {
             )
         )
     )
+
+    // ---------------- Send Cash (MTN to MTN) ----------------
+
+    const val KEY_CONFIRM_NAME = "confirmName"
+    const val KEY_CONFIRM_AMOUNT = "confirmAmountPesewas"
+    const val KEY_FEE = "feePesewas"
+    const val KEY_TAX = "taxPesewas"
+    const val KEY_TOTAL = "totalPesewas"
+    const val KEY_SENT_NAME = "sentName"
+    const val KEY_SENT_AMOUNT = "sentAmountPesewas"
+    const val KEY_BALANCE = "balancePesewas"
+    const val KEY_TRANSACTION_ID = "transactionId"
+
+    /** Typed when the person left the reference empty but MTN asks for one. */
+    const val DEFAULT_REFERENCE = "Payment"
+
+    private val SUMMARY_NAME = Regex("""Transfer\s+to\s+(.+?)\s+for\s+GHS""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val SENT_NAME = Regex("""sent\s+GHS\s*[\d,]+\.\d{2}\s+to\s+(.+?)\s*\.\s*Fee""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val TRANSACTION_ID = Regex("""Trans(?:action)?\s*ID\s*[:#.]?\s*([A-Za-z0-9.]*\d[A-Za-z0-9.]*)""", RegexOption.IGNORE_CASE)
+    private val LONG_NUMBER = Regex("""\b\d{8,}\b""")
+    private val SPACES = Regex("""\s+""")
+
+    /** "50" for GHS 50.00, "50.50" for GHS 50.50: what a person would type. */
+    fun amountText(pesewas: Long): String =
+        if (pesewas % 100 == 0L) (pesewas / 100).toString() else "%d.%02d".format(pesewas / 100, pesewas % 100)
+
+    /** The name MTN shows on the summary ("Transfer to ABIGAIL BENTUM GHUNNEY for GHS 0.01 ..."). */
+    fun summaryName(text: String): String? =
+        SUMMARY_NAME.find(text)?.groupValues?.get(1)?.replace(SPACES, " ")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** The name in the success message ("You have sent GHS 0.01 to SANDRA ESSANDOH BENTUM. Fee: ..."). */
+    fun sentName(text: String): String? =
+        SENT_NAME.find(text)?.groupValues?.get(1)?.replace(SPACES, " ")?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun transactionId(text: String): String? =
+        TRANSACTION_ID.find(text)?.groupValues?.get(1)?.trimEnd('.') ?: LONG_NUMBER.find(text)?.value
+
+    private fun isLoading(s: UssdScreen) = s.hasAny("ussd code running", "running ussd", "please wait", "loading")
+
+    /**
+     * Send Cash to an MTN number, exactly as the owner walked through it:
+     *  1 main menu -> "1" Transfer Money, 2 -> "1" MoMo User, 3 number, 4 number again,
+     *  5 amount, 6 reference (may not appear), 7 summary with the recipient's name: a person must
+     *  confirm it, then "#", 8 PIN, 9 "You have sent ..." (money has moved) -> "#",
+     *  10 the page with the Transaction ID -> close.
+     * [rxNumber] must already be checked as an MTN number (0XXXXXXXXX).
+     */
+    fun sendCash(rxNumber: String, amountPesewas: Long, reference: String?): UssdProcedure {
+        val ref = reference?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_REFERENCE
+        return UssdProcedure(
+            id = "send_cash:MTN",
+            title = "Send Cash",
+            dialCode = "*170#",
+            totalTimeoutMs = 180_000,
+            screenTimeoutMs = 20_000,
+            steps = listOf(
+                // "Unlock more deals... 1. Transfer Money 2. MoMoPay&Pay Bill ... 5. Financial"
+                UssdStep("Main menu", { it.has("transfer money", "momopay", "financial") }, UssdReply.Enter("1")),
+                // "1) MoMo User 2) Non MoMo User 3) Send with Care 4) Favorite 5) Other Networks ..."
+                UssdStep("Transfer Money", { it.has("momo user", "other networks") }, UssdReply.Enter("1")),
+                // "Enter mobile number"
+                UssdStep("Recipient number", { it.has("enter mobile number") && !it.has("confirm") }, UssdReply.Enter(rxNumber)),
+                // "Confirm Number"
+                UssdStep("Confirm number", { it.has("confirm") && it.has("number") }, UssdReply.Enter(rxNumber)),
+                // "Enter amount"
+                UssdStep(
+                    "Amount",
+                    { it.has("amount") && !it.hasAny("transfer to", "total amount", "reference", "number") },
+                    UssdReply.Enter(amountText(amountPesewas))
+                ),
+                // "Enter reference" (MTN may skip it)
+                UssdStep("Reference", { it.has("reference") && !it.has("transfer to") }, UssdReply.Enter(ref), optional = true),
+                // "Transfer to ABIGAIL BENTUM GHUNNEY for GHS 0.01 with Reference: ref. Fee is GHS 0.00,
+                //  Tax amount is GHS 0.00. Total Amount is GHS 0.01. # for next"
+                UssdStep(
+                    name = "Confirm recipient",
+                    matches = { it.has("transfer to") && it.hasAny("total amount", "fee is") },
+                    guard = { screen ->
+                        val shown = UssdEngine.amountAfter("for", screen.text)
+                        when {
+                            shown == null -> "Couldn't read the amount on the MTN summary, so TransPay stopped. Nothing was sent."
+                            shown != amountPesewas -> "MTN shows a different amount (GHS %d.%02d), so TransPay stopped. Nothing was sent.".format(shown / 100, shown % 100)
+                            else -> null
+                        }
+                    },
+                    reply = UssdReply.Confirm(read = { screen ->
+                        val name = summaryName(screen.text) ?: return@Confirm null
+                        buildMap {
+                            put(KEY_CONFIRM_NAME, name)
+                            put(KEY_CONFIRM_AMOUNT, amountPesewas.toString())
+                            UssdEngine.amountAfter("Fee is", screen.text)?.let { put(KEY_FEE, it.toString()) }
+                            UssdEngine.amountAfter("Tax amount is", screen.text)?.let { put(KEY_TAX, it.toString()) }
+                            UssdEngine.amountAfter("Total Amount is", screen.text)?.let { put(KEY_TOTAL, it.toString()) }
+                        }
+                    }, answer = "#")
+                ),
+                // "Enter MM PIN or 2 to cancel"
+                UssdStep("PIN", { it.has("enter mm pin") }, UssdReply.EnterPin),
+                // "You have sent GHS 0.01 to SANDRA ESSANDOH BENTUM. Fee: GHS 0.00. Tax: GHS 0.00.
+                //  Message test. Your Balance is GHS 0.03. Transaction ID # for next"
+                UssdStep(
+                    name = "Sent",
+                    matches = { it.has("you have sent") },
+                    reply = UssdReply.Enter("#"),
+                    commits = true,
+                    capture = { screen ->
+                        buildMap {
+                            sentName(screen.text)?.let { put(KEY_SENT_NAME, it) }
+                            UssdEngine.amountAfter("sent", screen.text)?.let { put(KEY_SENT_AMOUNT, it.toString()) }
+                            UssdEngine.amountAfter("Your Balance is", screen.text)?.let { put(KEY_BALANCE, it.toString()) }
+                            transactionId(screen.text)?.let { put(KEY_TRANSACTION_ID, it) }
+                        }
+                    }
+                ),
+                // The next page carries the Transaction ID; then press Send to end the session.
+                UssdStep(
+                    name = "Transaction ID",
+                    matches = { it.normalized.isNotEmpty() && !isLoading(it) && !it.has("you have sent") },
+                    reply = UssdReply.Finish { screen -> transactionId(screen.text)?.let { mapOf(KEY_TRANSACTION_ID to it) } ?: emptyMap() }
+                )
+            )
+        )
+    }
+
+    /** What the person sees before "#" is pressed on the summary. */
+    fun confirmLines(data: Map<String, String>): List<String> {
+        fun money(key: String) = data[key]?.toLongOrNull()?.let { "GHS %d.%02d".format(it / 100, it % 100) }
+        return listOfNotNull(
+            data[KEY_CONFIRM_NAME]?.let { "MTN name: $it" },
+            money(KEY_CONFIRM_AMOUNT)?.let { "Amount: $it" },
+            money(KEY_FEE)?.let { "Fee: $it" },
+            money(KEY_TAX)?.let { "Tax: $it" },
+            money(KEY_TOTAL)?.let { "Total: $it" }
+        )
+    }
 }

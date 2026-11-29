@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** Shows the data to a person and calls back once: true = go on, false = cancel. */
+typealias Confirmer = (data: Map<String, String>, decide: (Boolean) -> Unit) -> Unit
+
 /**
  * Runs one [UssdProcedure] at a time. Holds the session only in memory (nothing about it, and
  * certainly not the PIN, is written to storage). The accessibility service feeds it screens.
@@ -23,6 +26,8 @@ object UssdRunner {
     private const val TAG = "UssdRunner"
     /** How long the PIN screen may wait for the paired phone's fingerprint approval. */
     const val PIN_WAIT_MS = 60_000L
+    /** How long a person has to confirm the recipient's name shown by the network. */
+    const val CONFIRM_WAIT_MS = 60_000L
 
     /** Where the PIN comes from for one run. It is never stored by the runner. */
     sealed class PinSource {
@@ -38,10 +43,19 @@ object UssdRunner {
     sealed class State {
         object Idle : State()
         data class AwaitingPin(val procedureId: String) : State()
+        data class AwaitingConfirm(val procedureId: String, val data: Map<String, String>) : State()
         data class Running(val procedureId: String, val step: String) : State()
+        /** [result] includes everything captured on the way. */
         data class Done(val procedureId: String, val result: Map<String, String>, val at: Long) : State()
-        data class Failed(val procedureId: String, val reason: String, val wrongPin: Boolean, val at: Long) : State()
+        /**
+         * [uncertain] = the PIN was already typed for a money-moving procedure, so TransPay can't
+         * say nothing was sent: the person must check the MTN SMS / balance.
+         */
+        data class Failed(val procedureId: String, val reason: String, val wrongPin: Boolean, val at: Long, val uncertain: Boolean = false) : State()
     }
+
+    /** Set on [State.Done] when the money moved but a later screen (e.g. the ID page) wasn't read. */
+    const val KEY_INCOMPLETE = "incomplete"
 
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
@@ -54,9 +68,16 @@ object UssdRunner {
         val startedAt: Long = SystemClock.elapsedRealtime(),
         var screenSince: Long = SystemClock.elapsedRealtime(),
         val pinSource: PinSource,
+        val confirmer: Confirmer?,
         var waitingForPin: Boolean = false,
+        var waitingForConfirm: Boolean = false,
+        var pinSent: Boolean = false,
+        var committed: Boolean = false,
+        val captured: MutableMap<String, String> = mutableMapOf(),
         val onFinished: (State) -> Unit
-    )
+    ) {
+        val movesMoney: Boolean get() = procedure.steps.any { it.commits }
+    }
 
     @Volatile private var session: Session? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -72,6 +93,7 @@ object UssdRunner {
     /**
      * Dials the procedure's code and starts following the screens. Returns false if a run is
      * already going, or the call couldn't be placed. [phoneAccount] picks the SIM on dual-SIM phones.
+     * [confirmer] handles confirm steps; by default a box is shown over the USSD dialog.
      */
     @Synchronized
     fun start(
@@ -79,6 +101,7 @@ object UssdRunner {
         procedure: UssdProcedure,
         phoneAccount: PhoneAccountHandle?,
         pinSource: PinSource,
+        confirmer: Confirmer? = null,
         onFinished: (State) -> Unit
     ): Boolean {
         if (session != null) {
@@ -86,7 +109,7 @@ object UssdRunner {
             return false
         }
         val app = context.applicationContext
-        val s = Session(procedure, app, pinSource = pinSource, onFinished = onFinished)
+        val s = Session(procedure, app, pinSource = pinSource, confirmer = confirmer, onFinished = onFinished)
         session = s
         _state.value = State.Running(procedure.id, procedure.steps.first().name)
         return try {
@@ -107,12 +130,15 @@ object UssdRunner {
         handler.postDelayed({
             val s = session ?: return@postDelayed
             val now = SystemClock.elapsedRealtime()
+            val humanWait = (if (s.pinSource is PinSource.Remote) PIN_WAIT_MS else 0) + (if (s.movesMoney) CONFIRM_WAIT_MS else 0)
             when {
-                now - s.startedAt > s.procedure.totalTimeoutMs + (if (s.pinSource is PinSource.Remote) PIN_WAIT_MS else 0) ->
-                    abort("It took too long. Nothing was changed.", null)
+                now - s.startedAt > s.procedure.totalTimeoutMs + humanWait ->
+                    abort("It took too long.", null)
                 s.waitingForPin && now - s.screenSince > PIN_WAIT_MS ->
-                    abort("The PIN wasn't given in time. Nothing was paid.", null)
-                !s.waitingForPin && now - s.screenSince > s.procedure.screenTimeoutMs ->
+                    abort("The PIN wasn't given in time.", null)
+                s.waitingForConfirm && now - s.screenSince > CONFIRM_WAIT_MS ->
+                    abort("The recipient wasn't confirmed in time.", null)
+                !s.waitingForPin && !s.waitingForConfirm && now - s.screenSince > s.procedure.screenTimeoutMs ->
                     abort("MTN didn't answer in time.", null)
                 else -> scheduleTimeoutCheck()
             }
@@ -122,7 +148,7 @@ object UssdRunner {
     /** Called by the accessibility service for every screen of the phone's USSD dialog. */
     fun onScreen(service: TransPayUssdService, screen: UssdScreen) {
         val s = session ?: return
-        if (s.waitingForPin) return
+        if (s.waitingForPin || s.waitingForConfirm) return
         val signature = screen.normalized
         // Don't react to our own answer still being on screen.
         if (signature == s.lastAnsweredSignature) return
@@ -130,12 +156,14 @@ object UssdRunner {
         when (val d = UssdEngine.decide(s.procedure, s.stepIndex, screen)) {
             UssdDecision.Wait -> Unit
             is UssdDecision.Respond -> {
+                s.captured.putAll(d.captured)
+                if (d.commits) s.committed = true // the money has moved: from now on this run is a success
                 if (!d.pin) {
                     send(s, service, d.text.orEmpty(), signature, d.next)
                     return
                 }
                 when (val source = s.pinSource) {
-                    is PinSource.InMemory -> send(s, service, String(source.pin), signature, d.next)
+                    is PinSource.InMemory -> { s.pinSent = true; send(s, service, String(source.pin), signature, d.next) }
                     is PinSource.Remote -> {
                         s.waitingForPin = true
                         s.screenSince = SystemClock.elapsedRealtime()
@@ -150,6 +178,7 @@ object UssdRunner {
                                     svc?.cancelDialog()
                                     finish(State.Failed(s.procedure.id, reason ?: "Not approved on the paired phone.", false, System.currentTimeMillis()), svc)
                                 } else {
+                                    s.pinSent = true
                                     send(s, svc, String(pin), signature, d.next)
                                     pin.fill('0')
                                 }
@@ -158,9 +187,41 @@ object UssdRunner {
                     }
                 }
             }
+            is UssdDecision.Confirm -> {
+                s.captured.putAll(d.data)
+                s.waitingForConfirm = true
+                s.screenSince = SystemClock.elapsedRealtime()
+                _state.value = State.AwaitingConfirm(s.procedure.id, d.data)
+                val confirmer: Confirmer = s.confirmer ?: { data, decide ->
+                    val svc = TransPayUssdService.instance
+                    if (svc == null) decide(false)
+                    else svc.showConfirm("Confirm before sending", MtnProcedures.confirmLines(data), "Yes, continue", decide)
+                }
+                confirmer(d.data) { ok ->
+                    handler.post {
+                        if (session !== s || !s.waitingForConfirm) return@post
+                        s.waitingForConfirm = false
+                        val svc = TransPayUssdService.instance
+                        // The MTN session may have ended while the person was deciding: only answer
+                        // if the same summary is still on screen.
+                        val stillThere = svc?.currentScreen()?.normalized == signature
+                        when {
+                            !ok -> {
+                                svc?.cancelDialog()
+                                finish(State.Failed(s.procedure.id, "Cancelled: the recipient wasn't confirmed. Nothing was sent.", false, System.currentTimeMillis()), svc)
+                            }
+                            svc == null || !stillThere -> {
+                                svc?.cancelDialog()
+                                finish(State.Failed(s.procedure.id, "The MTN screen changed while waiting for your answer. Nothing was sent.", false, System.currentTimeMillis()), svc)
+                            }
+                            else -> send(s, svc, d.answer, signature, d.next)
+                        }
+                    }
+                }
+            }
             is UssdDecision.Finish -> {
                 service.closeDialog()
-                finish(State.Done(s.procedure.id, d.result, System.currentTimeMillis()), service)
+                finish(State.Done(s.procedure.id, s.captured + d.result, System.currentTimeMillis()), service)
             }
             is UssdDecision.Fail -> {
                 service.cancelDialog()
@@ -194,8 +255,31 @@ object UssdRunner {
         session = null
         handler.removeCallbacksAndMessages(null)
         (s.pinSource as? PinSource.InMemory)?.pin?.fill('0') // wipe the PIN as soon as the run ends
-        _state.value = result
-        Log.i(TAG, "${s.procedure.id} finished: ${result::class.simpleName}") // never logs screen text or amounts
-        s.onFinished(result)
+        TransPayUssdService.instance?.hideConfirm()
+        val final = outcome(result, s.committed, s.pinSent, s.movesMoney, s.captured)
+        _state.value = final
+        Log.i(TAG, "${s.procedure.id} finished: ${final::class.simpleName}") // never logs screen text or amounts
+        s.onFinished(final)
+    }
+
+    /**
+     * What a run really ended as. Once the network said the money moved, it's a success whatever
+     * happens next. After the PIN was typed but before that message, a failure is "uncertain":
+     * never reported as "nothing was sent".
+     */
+    internal fun outcome(result: State, committed: Boolean, pinSent: Boolean, movesMoney: Boolean, captured: Map<String, String>): State {
+        if (result !is State.Failed) return result
+        if (committed) return State.Done(result.procedureId, captured + (KEY_INCOMPLETE to "1"), result.at)
+        if (movesMoney && pinSent && !result.wrongPin) {
+            val why = result.reason.removeSuffix(".").removeSuffix(". Nothing was sent")
+            return result.copy(
+                reason = "TransPay couldn't confirm if the money was sent ($why). Check the MTN SMS and your balance before trying again.",
+                uncertain = true
+            )
+        }
+        if (movesMoney && !result.reason.contains("Nothing was sent")) {
+            return result.copy(reason = result.reason.trimEnd() + " Nothing was sent.")
+        }
+        return result
     }
 }

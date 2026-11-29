@@ -1,11 +1,21 @@
 package com.example.streetpay.ussd
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.example.streetpay.UssdPromptParser
 
 /**
@@ -22,6 +32,7 @@ class TransPayUssdService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        hideConfirm()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -47,6 +58,15 @@ class TransPayUssdService : AccessibilityService() {
         pkg != packageName && (pkg == "com.android.phone" || pkg.contains("telephony") ||
             pkg.contains("telecom") || pkg.endsWith(".phone") || pkg.contains("ussd") || pkg.contains("mmi"))
 
+    /** The USSD dialog's current text, or null if it isn't showing. */
+    fun currentScreen(): UssdScreen? {
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString().orEmpty()
+        if (!isUssdPackage(pkg)) return null
+        val snapshot = UssdPromptParser.parse(root, pkg, null)
+        return UssdScreen(snapshot.message, snapshot.hasInputField)
+    }
+
     /** Types [value] into the dialog's box and presses Send. */
     fun answer(value: String): Boolean {
         val root = rootInActiveWindow ?: return false
@@ -59,6 +79,85 @@ class TransPayUssdService : AccessibilityService() {
         }
         handler.postDelayed({ click(send) }, 350)
         return true
+    }
+
+    // ---------------- confirm box over the USSD dialog ----------------
+
+    private var overlay: View? = null
+
+    /**
+     * Shows [title] and [lines] above the USSD dialog with Cancel / [yesLabel]. [onResult] is
+     * called once. The box can't take focus, so the USSD dialog stays the active window.
+     */
+    fun showConfirm(title: String, lines: List<String>, yesLabel: String, onResult: (Boolean) -> Unit) {
+        handler.post {
+            hideConfirm()
+            var answered = false
+            fun done(ok: Boolean) {
+                if (answered) return
+                answered = true
+                hideConfirm()
+                onResult(ok)
+            }
+            val density = resources.displayMetrics.density
+            fun dp(v: Int) = (v * density).toInt()
+            val dark = Color.rgb(0x1B, 0x1B, 0x1F)
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(18), dp(20), dp(12))
+                background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(16).toFloat() }
+                elevation = dp(12).toFloat()
+            }
+            box.addView(TextView(this).apply {
+                text = title
+                textSize = 20f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(dark)
+            })
+            lines.forEachIndexed { i, line ->
+                box.addView(TextView(this).apply {
+                    text = line
+                    textSize = if (i == 0) 19f else 16f
+                    if (i == 0) setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(dark)
+                    setPadding(0, dp(if (i == 0) 10 else 2), 0, 0)
+                })
+            }
+            box.addView(TextView(this).apply {
+                text = "Is this the right person? Only continue if the name is correct."
+                textSize = 14f
+                setTextColor(Color.rgb(0x5F, 0x5E, 0x66))
+                setPadding(0, dp(10), 0, dp(4))
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+            row.addView(Button(this).apply { text = "Cancel"; setOnClickListener { done(false) } })
+            row.addView(Button(this).apply { text = yesLabel; setOnClickListener { done(true) } })
+            box.addView(row)
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP
+                y = dp(48)
+                horizontalMargin = 0.04f
+            }
+            try {
+                (getSystemService(WINDOW_SERVICE) as WindowManager).addView(box, params)
+                overlay = box
+            } catch (e: Exception) {
+                done(false) // couldn't show it: never continue without a person's yes
+            }
+        }
+    }
+
+    fun hideConfirm() {
+        val v = overlay ?: return
+        overlay = null
+        runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(v) }
     }
 
     /** Presses OK on a final message. */
