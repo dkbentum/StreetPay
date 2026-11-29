@@ -1,0 +1,12 @@
+{
+  "name": "TransPay",
+  "short_name": "TransPay",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#075c38",
+  "theme_color": "#075c38",
+  "icons": [
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -86,6 +86,7 @@ object ServerSyncHost {
     fun start(context: Context, dashboardPort: Int) {
         val app = context.applicationContext
         refresh(app)
+        com.example.streetpay.cloudlink.CloudLinkHost.start(app) // linked web devices over the internet
         val port = syncPort(dashboardPort)
         if (server?.listeningPort == port && server?.isAlive == true) return
         stop()
@@ -103,6 +104,7 @@ object ServerSyncHost {
 
     @Synchronized
     fun stop() {
+        com.example.streetpay.cloudlink.CloudLinkHost.stop()
         server?.stopServer()
         server = null
         _online.value = false

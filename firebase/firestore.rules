@@ -140,6 +140,63 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // ---------- Linked web devices (web app <-> Server phone) ----------
+    // /links/{sid} belongs to one Server phone (ownerUid). Browsers link by scanning its QR code
+    // (which carries a secret Firebase never sees), the Server phone approves them, and only then
+    // can they read the shop's transaction feed. Transaction details are encrypted by the Server
+    // phone; Firebase only stores ciphertext plus the time and seen flag.
+    match /links/{sid} {
+      function link() { return get(/databases/$(database)/documents/links/$(sid)); }
+      function isOwner() { return signedIn() && link().data.ownerUid == uid(); }
+      function isDevice() {
+        return signedIn()
+          && exists(/databases/$(database)/documents/links/$(sid)/devices/$(uid()))
+          && get(/databases/$(database)/documents/links/$(sid)/devices/$(uid())).data.status == 'approved';
+      }
+
+      allow create: if signedIn()
+        && onlyKeys(['ownerUid', 'createdAt'])
+        && request.resource.data.ownerUid == uid()
+        && request.resource.data.createdAt == request.time;
+      allow read: if signedIn() && (resource.data.ownerUid == uid() || isDevice());
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.ownerUid == uid();
+
+      // A browser asks to be linked. It can only ask for itself; the Server phone checks the proof.
+      match /requests/{reqUid} {
+        allow create: if signedIn() && uid() == reqUid
+          && onlyKeys(['name', 'proof', 'createdAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 40
+          && request.resource.data.proof is string
+          && request.resource.data.proof.size() <= 100
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/links/$(sid));
+        allow read: if signedIn() && (uid() == reqUid || isOwner());
+        allow delete: if signedIn() && (uid() == reqUid || isOwner());
+        allow update: if false;
+      }
+
+      // Approved devices. Only the Server phone approves or removes; a device may unlink itself.
+      match /devices/{devUid} {
+        allow read: if signedIn() && (uid() == devUid || isOwner());
+        allow create, update: if isOwner();
+        allow delete: if isOwner() || (signedIn() && uid() == devUid);
+      }
+
+      // Encrypted transaction feed. Devices may only flip the seen flag (and say they did).
+      match /tx/{txId} {
+        allow read: if isOwner() || isDevice();
+        allow create, delete: if isOwner();
+        allow update: if isOwner() || (isDevice()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt', 'seenBy'])
+          && request.resource.data.seen is bool
+          && request.resource.data.seenAt is int
+          && request.resource.data.seenBy == uid());
+      }
+    }
+
     // Phase 7 (Back Box fraud list) will add its own rules here.
 
     // Everything else is closed.

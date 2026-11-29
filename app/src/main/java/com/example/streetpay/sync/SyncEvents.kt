@@ -28,6 +28,7 @@ object SyncEvents {
             )
         )
         _changes.value++
+        com.example.streetpay.cloudlink.CloudLinkHost.onLocalChange(tx) // linked web devices (no-op if none)
     }
 
     suspend fun recordClear(db: AppDatabase) {

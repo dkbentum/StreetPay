@@ -551,6 +551,8 @@ fun SettingsScreen(
                                     )
                                 }
                                 SettingsDivider()
+                                WebDevicesRow()
+                                SettingsDivider()
                                 SettingsRow(
                                     icon = Icons.Default.Link,
                                     title = "Dashboard address",

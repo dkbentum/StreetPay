@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#075c38">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TransPay">
+  <title>TransPay</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-512.png">
+  <link rel="icon" href="icon-512.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <!-- Linking: opened from the server phone's QR code -->
+  <section id="screen-link" class="screen center hidden">
+    <img src="icon-512.png" alt="" class="logo">
+    <h1>Link to TransPay</h1>
+    <p class="muted">This browser will show the payments from the TransPay server phone.</p>
+    <form id="link-form" class="panel">
+      <label>Name for this device
+        <input id="link-name" maxlength="40" required autocomplete="off">
+      </label>
+      <label>Choose an app PIN (4–6 digits)
+        <input id="link-pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="new-password">
+      </label>
+      <label>Type the app PIN again
+        <input id="link-pin2" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="new-password">
+      </label>
+      <p class="hint">The app PIN locks TransPay on this device. It's not your MoMo PIN and it never leaves this device.</p>
+      <button type="submit" id="link-submit">Link this device</button>
+      <p id="link-error" class="error"></p>
+    </form>
+  </section>
+
+  <!-- Waiting for the server phone to approve -->
+  <section id="screen-wait" class="screen center hidden">
+    <img src="icon-512.png" alt="" class="logo pulse">
+    <h1>Waiting for approval</h1>
+    <p>On the server phone, tap <strong>Allow</strong> and enter the admin PIN.</p>
+    <p class="muted">Keep this page open.</p>
+    <button id="wait-cancel" class="secondary">Cancel</button>
+  </section>
+
+  <!-- Not linked -->
+  <section id="screen-none" class="screen center hidden">
+    <img src="icon-512.png" alt="" class="logo">
+    <h1>TransPay</h1>
+    <p>To link this device, open <strong>Settings › Web devices › Link a web device</strong> on the TransPay server phone and scan the QR code with this device's camera.</p>
+  </section>
+
+  <!-- Locked -->
+  <section id="screen-lock" class="screen center hidden">
+    <img src="icon-512.png" alt="" class="logo">
+    <h1 id="lock-title">TransPay</h1>
+    <form id="lock-form" class="panel">
+      <label>App PIN
+        <input id="lock-pin" type="password" inputmode="numeric" maxlength="6" required autocomplete="current-password">
+      </label>
+      <button type="submit">Unlock</button>
+      <p id="lock-error" class="error"></p>
+    </form>
+  </section>
+
+  <!-- Removed -->
+  <section id="screen-removed" class="screen center hidden">
+    <img src="icon-512.png" alt="" class="logo">
+    <h1>This device was removed</h1>
+    <p>The server phone no longer shares payments with this device. Ask the owner to link it again.</p>
+    <button id="removed-ok">OK</button>
+  </section>
+
+  <!-- Main: transactions -->
+  <section id="screen-main" class="hidden">
+    <header class="top">
+      <div class="brand"><img src="icon-512.png" alt="" class="mini">TransPay</div>
+      <div class="top-actions">
+        <span id="conn" class="pill">Connecting…</span>
+        <button id="btn-menu" class="icon" aria-label="Menu">⋮</button>
+      </div>
+    </header>
+    <div id="menu" class="menu hidden">
+      <label class="switch-row"><input type="checkbox" id="opt-voice"> Read new payments aloud</label>
+      <button id="btn-lock" class="secondary">Lock now</button>
+      <button id="btn-unlink" class="danger">Unlink this device</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="stat-label">Received today</div><div id="stat-in" class="stat-val in">GHS 0.00</div></div>
+      <div class="stat"><div class="stat-label">Sent today</div><div id="stat-out" class="stat-val out">GHS 0.00</div></div>
+      <div class="stat"><div class="stat-label">Unseen</div><div id="stat-unseen" class="stat-val">0</div></div>
+    </div>
+    <div class="filters">
+      <button class="chip active" data-filter="all">All</button>
+      <button class="chip" data-filter="unseen">Unseen</button>
+      <button class="chip" data-filter="in">Received</button>
+      <button class="chip" data-filter="out">Sent</button>
+    </div>
+    <main id="list"></main>
+    <p id="empty" class="muted center hidden">No payments yet.</p>
+  </section>
+
+  <script src="../config.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

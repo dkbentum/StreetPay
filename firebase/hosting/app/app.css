@@ -1,0 +1,104 @@
+:root {
+  --green: #0b7a4b; --green-dark: #075c38; --green-deep: #022a1a; --gold: #ffcc00;
+  --bg: #f4f7f4; --card: #ffffff; --text: #181d19; --muted: #5f6b62; --border: #dce5dc;
+  --in: #2e7d32; --unseen: #e3f4e8; --seen: #e4e4e4;
+  --out: #d32f2f; --out-bg: #ffe3e6; --error: #ba1a1a; --sus-bg: #ffdad6;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg); color: var(--text); line-height: 1.4;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.center { text-align: center; }
+.error { color: var(--error); min-height: 1.2em; margin: 8px 0 0; }
+.hint { color: var(--muted); font-size: .85rem; }
+
+/* Full-screen states (link, lock, wait) on the TransPay green */
+.screen.center {
+  min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 32px 24px; color: #fff;
+  background: radial-gradient(circle at 50% 35%, #0e8a55 0%, var(--green-deep) 75%);
+}
+.screen.center .muted, .screen.center .hint { color: rgba(255,255,255,.75); }
+.screen h1 { margin: 16px 0 8px; font-size: 1.6rem; }
+.screen p { max-width: 420px; }
+.logo { width: 112px; height: 112px; border-radius: 28px; box-shadow: 0 0 60px 18px rgba(127,217,168,.35); }
+.logo.pulse { animation: pulse 1.6s ease-in-out infinite alternate; }
+@keyframes pulse { from { box-shadow: 0 0 30px 6px rgba(127,217,168,.25); } to { box-shadow: 0 0 80px 26px rgba(127,217,168,.5); } }
+.panel { width: 100%; max-width: 380px; text-align: left; margin-top: 16px; }
+.panel label { display: block; margin: 12px 0; font-size: .9rem; color: rgba(255,255,255,.85); }
+.panel input {
+  width: 100%; padding: 12px; margin-top: 6px; font: inherit; font-size: 1.05rem;
+  border-radius: 12px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12); color: #fff;
+}
+.panel input:focus { outline: 2px solid var(--gold); }
+.screen .error { color: #ffb4ab; }
+
+button {
+  font: inherit; font-weight: 600; border: 0; border-radius: 24px; padding: 12px 20px; cursor: pointer;
+  background: var(--gold); color: #1b1b1f; width: 100%;
+}
+button.secondary { background: transparent; color: inherit; border: 1px solid currentColor; }
+button.danger { background: var(--error); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+.screen.center > button { max-width: 380px; margin-top: 16px; }
+
+/* Main screen */
+.top {
+  position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--green-dark); color: #fff;
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1.15rem; }
+.mini { width: 28px; height: 28px; border-radius: 8px; }
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.pill { font-size: .75rem; padding: 3px 10px; border-radius: 12px; background: rgba(255,255,255,.18); }
+.pill.ok { background: #2e7d32; }
+.pill.bad { background: var(--error); }
+button.icon { width: auto; background: transparent; color: #fff; font-size: 1.4rem; padding: 4px 10px; }
+.menu {
+  position: sticky; top: 56px; z-index: 4; background: var(--card); border-bottom: 1px solid var(--border);
+  padding: 12px 16px; display: grid; gap: 10px;
+}
+.menu button.secondary { color: var(--green); }
+.switch-row { display: flex; gap: 10px; align-items: center; }
+
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; max-width: 760px; margin: 0 auto; }
+.stat { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; }
+.stat-label { font-size: .75rem; color: var(--muted); }
+.stat-val { font-weight: 800; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.stat-val.in { color: var(--in); }
+.stat-val.out { color: var(--out); }
+
+.filters { display: flex; gap: 8px; padding: 0 12px 4px; max-width: 760px; margin: 0 auto; overflow-x: auto; }
+.chip { width: auto; padding: 6px 14px; border-radius: 16px; background: var(--card); color: var(--text); border: 1px solid var(--border); font-weight: 500; }
+.chip.active { background: var(--green); color: #fff; border-color: var(--green); }
+
+main { max-width: 760px; margin: 0 auto; padding: 4px 8px 32px; }
+
+/* Cards: same colours as the phone */
+.card {
+  border-radius: 14px; padding: 12px; margin: 8px 0; border: 1px solid var(--in);
+  background: var(--unseen); transition: background .2s;
+}
+.card.seen { background: var(--seen); border-color: #bdbdbd; color: rgba(24,29,25,.8); }
+.card.out { background: var(--out-bg); border-color: var(--out); }
+.card.out.seen { background: var(--seen); border-color: #bdbdbd; }
+.card.sus { background: var(--sus-bg); border-color: var(--error); }
+.net { display: inline-block; width: 40px; height: 8px; border-radius: 2px; background: #9e9e9e; vertical-align: middle; }
+.net.mtn { background: #ffcc00; } .net.telecel { background: #e60000; } .net.airteltigo { background: #0055a4; }
+.badge-sus { display: inline-block; margin-left: 8px; background: var(--error); color: #fff; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+.name { font-weight: 700; font-size: 1.1rem; margin-top: 8px; }
+.reason { color: var(--error); font-size: .85rem; font-weight: 500; }
+.amount { text-align: right; font-weight: 800; font-size: 1.35rem; font-variant-numeric: tabular-nums; color: var(--in); }
+.card.out .amount { color: var(--out); }
+.card.sus .amount { color: var(--error); }
+.card.seen .amount { color: var(--muted); }
+.foot { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: .78rem; color: var(--muted); margin-top: 6px; }
+.foot .ref { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; padding: 0 4px; }
+.card-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.card-actions button { width: auto; padding: 6px 14px; font-size: .85rem; background: var(--green); color: #fff; }
+.card.seen .card-actions button { background: transparent; color: var(--green); border: 1px solid var(--green); }

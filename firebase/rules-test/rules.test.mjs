@@ -4,7 +4,7 @@ import { test, before, after, beforeEach } from "node:test";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
 import {
-  doc, setDoc, getDoc, getDocs, updateDoc, writeBatch, collection, query, where, serverTimestamp, Bytes
+  doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, collection, query, where, serverTimestamp, Bytes
 } from "firebase/firestore";
 
 let env;
@@ -114,4 +114,45 @@ test("reports: one per phone per published post, readable by admins only", async
   await assertFails(report("u2", "p1")); // second report from the same phone
   await assertFails(getDoc(doc(db("u2"), "reports", "p1_u2")));
   await assertSucceeds(getDoc(doc(db("admin1"), "reports", "p1_u2")));
+});
+
+// ---------- Linked web devices ----------
+
+async function linkWithDevice() {
+  await assertSucceeds(setDoc(doc(db("server"), "links", "s1"), { ownerUid: "server", createdAt: serverTimestamp() }));
+  await env.withSecurityRulesDisabled(async (c) => {
+    await setDoc(doc(c.firestore(), "links", "s1", "tx", "t1"), { at: 1, seen: false, seenAt: 0, seenBy: "server", c: "x", v: 1 });
+  });
+}
+
+test("links: only the server phone owns its link; nobody can claim someone else's", async () => {
+  await assertFails(setDoc(doc(db("evil"), "links", "s1"), { ownerUid: "server", createdAt: serverTimestamp() }));
+  await linkWithDevice();
+  await assertFails(updateDoc(doc(db("evil"), "links", "s1"), { ownerUid: "evil" }));
+});
+
+test("links: a browser can ask to link only for itself; it can't approve itself", async () => {
+  await linkWithDevice();
+  const req = (uid, asUid) => setDoc(doc(db(asUid), "links", "s1", "requests", uid), { name: "iPhone", proof: "p", createdAt: serverTimestamp() });
+  await assertSucceeds(req("web1", "web1"));
+  await assertFails(req("web2", "web1"));
+  await assertFails(setDoc(doc(db("web1"), "links", "s1", "devices", "web1"), { status: "approved" }));
+  await assertSucceeds(getDoc(doc(db("server"), "links", "s1", "requests", "web1")));
+  await assertFails(getDoc(doc(db("web2"), "links", "s1", "requests", "web1")));
+});
+
+test("links: only approved devices read the feed, and may only change the seen flag", async () => {
+  await linkWithDevice();
+  const tx = (uid) => doc(db(uid), "links", "s1", "tx", "t1");
+  await assertFails(getDoc(tx("web1")));                       // not approved yet
+  await assertSucceeds(setDoc(doc(db("server"), "links", "s1", "devices", "web1"), { status: "approved", wrappedKey: "w", keyVersion: 1 }));
+  await assertSucceeds(getDoc(tx("web1")));
+  await assertFails(getDoc(tx("web2")));                       // another browser
+  await assertSucceeds(updateDoc(tx("web1"), { seen: true, seenAt: 5, seenBy: "web1" }));
+  await assertFails(updateDoc(tx("web1"), { seen: false, seenAt: 6, seenBy: "server" })); // can't pretend
+  await assertFails(updateDoc(tx("web1"), { c: "changed" }));  // can't touch the payment
+  await assertFails(setDoc(doc(db("web1"), "links", "s1", "tx", "t2"), { at: 1 }));
+  // removed: no more access; a device may unlink itself
+  await assertSucceeds(deleteDoc(doc(db("web1"), "links", "s1", "devices", "web1")));
+  await assertFails(getDoc(tx("web1")));
 });
