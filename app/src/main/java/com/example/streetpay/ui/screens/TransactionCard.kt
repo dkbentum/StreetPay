@@ -37,11 +37,14 @@ private data class CardColors(
 private fun cardColors(transaction: TransactionEntity, isSelected: Boolean): CardColors {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
-    val typeColor = if (transaction.transactionType == "CASH_IN") CashInGreen else CashOutOrange
+    val cashOut = transaction.transactionType == TransactionEntity.CASH_OUT
+    val typeColor = if (cashOut) CashOutRed else CashInGreen
 
     // Seen stays a neutral grey in both themes; unseen is a light tint of the brand green.
     val seenGrey = if (dark) Color(0xFF3A3A3A) else Color(0xFFE0E0E0)
-    val unseen = lerp(scheme.surface, scheme.primaryContainer, if (dark) 0.55f else 0.35f)
+    val unseen = if (cashOut) {
+        if (dark) Color(0xFF4A2A30) else CashOutPink // light red / pink for money going out
+    } else lerp(scheme.surface, scheme.primaryContainer, if (dark) 0.55f else 0.35f)
 
     return when {
         transaction.suspicious -> CardColors(
@@ -151,7 +154,8 @@ fun TransactionCard(
 
             // Line 2: amount (right aligned)
             Text(
-                text = "GHS ${String.format(Locale.US, "%.2f", transaction.amount)}",
+                text = (if (transaction.transactionType == TransactionEntity.CASH_OUT) "GHS -" else "GHS ") +
+                    String.format(Locale.US, "%.2f", transaction.amount),
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 22.sp,
                 color = colors.amount,

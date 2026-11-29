@@ -7,6 +7,28 @@ import org.junit.Test
 
 class SmsParserTest {
     @Test
+    fun testMtnCashOut() {
+        val sms = "Payment made for GHS 25.00 to AISHITU ABDUL KARIM Current Balance: GHS 90.02 . Available Balance: GHS 90.02. Reference: Payment. Transaction ID: 94946630377. Fee charged: GHS0.00 Tax charged: 0. Download the MoMo App for a Faster & Easier Experience. Click here: https://mtnmymomo.onelink.me/XJOt/MoMo"
+        val t = SmsParser.parse(sms, 123456789L, "MobileMoney")
+        assertNotNull(t)
+        assertEquals("CASH_OUT", t?.transactionType)
+        assertEquals("94946630377", t?.transactionId)
+        assertEquals(25.0, t?.amount ?: 0.0, 0.0) // stored positive; shown as GHS -25.00
+        assertEquals("AISHITU ABDUL KARIM", t?.name)
+        assertEquals("Payment", t?.reference)
+        assertEquals(90.02, t?.balance ?: 0.0, 0.0)
+        assertEquals("MTN", t?.network)
+    }
+
+    @Test
+    fun cashOutIsNotSpokenAsReceived() {
+        val sms = "Payment made for GHS 1,200.50 to KOFI MENSAH Current Balance: GHS 9.02 . Available Balance: GHS 9.02. Reference: Rent. Transaction ID: 94946630378. Fee charged: GHS0.00"
+        val t = SmsParser.parse(sms, 0L, "MobileMoney")!!
+        assertEquals(1200.5, t.amount, 0.0)
+        assertEquals("Sent 1200 cedis 50 pesewas to Kofi Mensah, MTN.", com.example.streetpay.tts.AnnouncementText.forTransaction(t))
+    }
+
+    @Test
     fun testMtnNewFormatCashIn() {
         val sms = "Payment received for GHS 1.00 from MARTIN AFFUL  Current Balance: GHS 180.53 . Available Balance: GHS 180.53. Reference: A. Transaction ID: 83782557326. TRANSACTION FEE: 0.00"
         val transaction = SmsParser.parse(sms, 123456789L, "Momo")

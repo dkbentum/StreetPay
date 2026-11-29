@@ -37,6 +37,8 @@ object NewPaymentAlerts {
         announce: Boolean = true
     ) {
         if (!claim(tx.transactionId)) return
+        // Cash-outs are the owner's own payments: shown as cards, but no voice, sound or wake-up.
+        if (tx.transactionType == TransactionEntity.CASH_OUT) return
         val prefs = AppPrefs.prefs(context)
 
         // Spoken announcement (off by default). Suspicious ones are announced as a warning.

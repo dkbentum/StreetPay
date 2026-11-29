@@ -162,10 +162,13 @@ fun AnalyticsScreen(
                 running = running,
                 onRefresh = { tryStart() }
             )
-            val totalIn = transactions.sumOf { it.amount }
-            val count = transactions.size
+            val cashIn = transactions.filter { it.transactionType != com.example.streetpay.data.TransactionEntity.CASH_OUT }
+            val totalIn = cashIn.sumOf { it.amount }
+            val totalOut = transactions.filter { it.transactionType == com.example.streetpay.data.TransactionEntity.CASH_OUT }.sumOf { it.amount }
+            val count = cashIn.size
             val average = if (count > 0) totalIn / count else 0.0
             AnalyticsCard("Total Cash In", "GHS ${String.format(Locale.US, "%.2f", totalIn)}")
+            AnalyticsCard("Total Cash Out", "GHS -${String.format(Locale.US, "%.2f", totalOut)}")
             AnalyticsCard("Transaction Count", count.toString())
             AnalyticsCard("Average Value", "GHS ${String.format(Locale.US, "%.2f", average)}")
         }

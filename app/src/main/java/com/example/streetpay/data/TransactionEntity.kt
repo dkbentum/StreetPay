@@ -15,7 +15,7 @@ data class TransactionEntity(
     val name: String,
     val amount: Double,
     val reference: String?,
-    val transactionType: String, // CASH_IN
+    val transactionType: String, // CASH_IN or CASH_OUT
     val network: String,
     val balance: Double?,
     val smsBody: String,
@@ -36,5 +36,8 @@ data class TransactionEntity(
 ) {
     companion object {
         const val ORIGIN_LOCAL = "LOCAL"
+        const val CASH_IN = "CASH_IN"
+        /** Money that left this wallet ("Payment made for GHS ... to ..."). Amount is stored positive. */
+        const val CASH_OUT = "CASH_OUT"
     }
 }

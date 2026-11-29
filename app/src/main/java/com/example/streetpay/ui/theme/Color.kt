@@ -28,6 +28,8 @@ val AirtelTigoBlue = Color(0xFF0055A4)
 // Transaction Colors
 val CashInGreen = Color(0xFF4CAF50)
 val CashOutOrange = Color(0xFFFF9800)
+val CashOutRed = Color(0xFFD32F2F)
+val CashOutPink = Color(0xFFFFE3E6)
 
 val UnseenBright = Color(0xFFFFFFFF)
 val SeenMuted = Color(0xFFF5F5F5)

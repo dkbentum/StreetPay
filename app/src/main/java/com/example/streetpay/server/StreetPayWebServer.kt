@@ -164,6 +164,7 @@ class StreetPayWebServer(
                     .put("transactionId", tx.transactionId)
                     .put("name", tx.name)
                     .put("amount", tx.amount)
+                    .put("transactionType", tx.transactionType)
                     .put("reference", tx.reference ?: JSONObject.NULL)
                     .put("timestamp", tx.timestamp)
                     .put("network", tx.network)
@@ -296,6 +297,7 @@ class StreetPayWebServer(
                 .net-airteltigo { background: #2563eb; color: #fff; }
                 .net-unknown { background: var(--border); color: #fff; }
                 .amount { font-weight: 700; color: #34d399; font-variant-numeric: tabular-nums; }
+                .amount-out { color: #f87171; }
                 .mono { font-family: ui-monospace, monospace; font-size: 0.85rem; }
                 .empty { text-align: center; color: var(--muted); }
                 .suspicious { color: #f87171; font-size: 0.8rem; font-weight: 700; }
@@ -375,7 +377,8 @@ class StreetPayWebServer(
                 }
                 list.forEach(function (tx) {
                   var amount = typeof tx.amount === 'number' ? tx.amount : 0;
-                  if (!tx.suspicious) total += amount;
+                  var out = tx.transactionType === 'CASH_OUT';
+                  if (!tx.suspicious && !out) total += amount;
                   var tr = document.createElement('tr');
                   tr.appendChild(cell(new Date(tx.timestamp).toLocaleString()));
                   var netTd = document.createElement('td');
@@ -397,7 +400,7 @@ class StreetPayWebServer(
                     nameTd.appendChild(warn);
                   }
                   tr.appendChild(nameTd);
-                  tr.appendChild(cell('GHS ' + amount.toFixed(2), 'amount'));
+                  tr.appendChild(cell((out ? 'GHS -' : 'GHS ') + amount.toFixed(2), out ? 'amount amount-out' : 'amount'));
                   tr.appendChild(cell(tx.reference || '-'));
                   tr.appendChild(cell(tx.transactionId || '-', 'mono'));
                   frag.appendChild(tr);

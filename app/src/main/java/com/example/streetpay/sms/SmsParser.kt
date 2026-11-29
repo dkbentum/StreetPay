@@ -32,6 +32,15 @@ object SmsParser {
     )
 
     /**
+     * MTN Ghana Cash Out (money leaving the wallet):
+     * "Payment made for GHS 25.00 to AISHITU ABDUL KARIM Current Balance: GHS 90.02 . Available Balance: GHS 90.02. Reference: Payment. Transaction ID: 94946630377. Fee charged: GHS0.00 Tax charged: 0. ..."
+     */
+    private val cashOutPattern = Pattern.compile(
+        "Payment\\s+made\\s+for\\s+GHS\\s*([\\d,.]+)\\s+to\\s+(.+?)\\s+Current\\s+Balance:\\s*GHS\\s*([\\d,.]+)\\s*\\.\\s*Available\\s+Balance:.*?Reference:\\s*(.*?)\\.\\s+Transaction\\s+ID:\\s*(\\d+)",
+        Pattern.CASE_INSENSITIVE or Pattern.DOTALL
+    )
+
+    /**
      * Parses a MoMo payment SMS. Returns null when the text is not a supported payment message,
      * the transaction ID looks malformed, or the amount is not above zero.
      * Sender checks are not done here; see [SenderPolicy] / [TransactionIngestor].
@@ -87,7 +96,26 @@ object SmsParser {
             )
         }
 
-        // 3. Fallback to Legacy MTN Format
+        // 3. MTN Cash Out ("Payment made for ...")
+        val outMatcher = cashOutPattern.matcher(smsBody)
+        if (outMatcher.find()) {
+            val id = outMatcher.group(5)?.trim() ?: ""
+            if (!isValidTransactionId(id, network)) return null
+
+            return TransactionEntity(
+                transactionId = id,
+                name = outMatcher.group(2)?.trim() ?: "Unknown",
+                amount = outMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0,
+                reference = outMatcher.group(4)?.trim(),
+                transactionType = TransactionEntity.CASH_OUT,
+                network = network,
+                balance = outMatcher.group(3)?.replace(",", "")?.toDoubleOrNull(),
+                smsBody = smsBody,
+                timestamp = timestamp
+            )
+        }
+
+        // 4. Fallback to Legacy MTN Format
         val legacyMatcher = cashInPatternLegacy.matcher(smsBody)
         if (legacyMatcher.find()) {
             val id = legacyMatcher.group(4)?.trim() ?: ""
