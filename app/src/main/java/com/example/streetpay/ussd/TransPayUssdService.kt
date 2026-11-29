@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import com.example.streetpay.UssdPromptParser
 
@@ -33,6 +34,7 @@ class TransPayUssdService : AccessibilityService() {
 
     override fun onDestroy() {
         hideConfirm()
+        cover?.let { c -> cover = null; runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(c.root) } }
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -151,6 +153,112 @@ class TransPayUssdService : AccessibilityService() {
             } catch (e: Exception) {
                 done(false) // couldn't show it: never continue without a person's yes
             }
+        }
+    }
+
+    // ---------------- cover over the whole USSD dialog ----------------
+
+    private class Cover(
+        val root: View,
+        val title: TextView,
+        val detail: TextView,
+        val progress: ProgressBar,
+        val cancel: Button,
+        var onCancel: () -> Unit = {}
+    )
+
+    private var cover: Cover? = null
+
+    /**
+     * Shows (or updates) a full-screen TransPay panel over the MTN dialog. It takes touches, so
+     * nobody taps the dialog by mistake; it can't take focus, so the dialog stays readable.
+     */
+    fun showCover(info: CoverInfo, onCancel: () -> Unit) {
+        handler.post {
+            val c = cover ?: createCover(info.simple) ?: return@post
+            c.onCancel = onCancel
+            c.title.text = info.title
+            c.detail.text = info.detail
+            if (!info.simple) {
+                c.progress.max = info.totalSteps
+                c.progress.progress = info.stepNumber
+            }
+            c.cancel.isEnabled = info.canCancel
+            c.cancel.alpha = if (info.canCancel) 1f else 0.4f
+        }
+    }
+
+    private fun createCover(simple: Boolean): Cover? {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val dark = Color.rgb(0x1B, 0x1B, 0x1F)
+        val muted = Color.rgb(0x5F, 0x5E, 0x66)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(32), dp(32), dp(32), dp(32))
+            setBackgroundColor(Color.rgb(0xF6, 0xF6, 0xFA))
+            isClickable = true // swallow touches meant for the dialog underneath
+        }
+        root.addView(TextView(this).apply {
+            text = "TransPay"
+            textSize = 16f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+        })
+        val title = TextView(this).apply {
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(dark)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(20))
+        }
+        root.addView(title)
+        val progress = if (simple) ProgressBar(this).apply { isIndeterminate = true }
+        else ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = false }
+        root.addView(progress, LinearLayout.LayoutParams(if (simple) dp(56) else LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val detail = TextView(this).apply {
+            textSize = 17f
+            setTextColor(dark)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(8))
+        }
+        root.addView(detail)
+        if (!simple) root.addView(TextView(this).apply {
+            text = UssdCover.DONT_TOUCH
+            textSize = 15f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+        })
+        lateinit var created: Cover
+        val cancel = Button(this).apply {
+            text = "Cancel"
+            setOnClickListener { if (isEnabled) created.onCancel() }
+        }
+        root.addView(cancel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(32) })
+        created = Cover(root, title, detail, progress, cancel)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.OPAQUE
+        )
+        return try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(root, params)
+            cover = created
+            created
+        } catch (e: Exception) {
+            null // no cover: the run still works, the MTN screens just stay visible
+        }
+    }
+
+    fun hideCover() {
+        handler.post {
+            val c = cover ?: return@post
+            cover = null
+            runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(c.root) }
         }
     }
 

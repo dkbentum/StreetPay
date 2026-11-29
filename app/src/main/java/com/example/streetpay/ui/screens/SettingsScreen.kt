@@ -900,12 +900,22 @@ fun SettingsScreen(
                 SettingsNavRow(
                     icon = Icons.Default.Pin,
                     title = "MoMo PIN",
-                    supporting = if (hasMoMoPin) "Saved, locked with your fingerprint. Used only for balance checks you start"
+                    supporting = if (hasMoMoPin) "Saved, locked with your fingerprint. Used only for checks and payments you start"
                     else "Needed to check your balance with MTN",
                     value = if (hasMoMoPin) "Change" else "Set",
                     onClick = { momoPinOpen = true }
                 )
                 MoMoSimRow()
+                SettingsDivider()
+                var showUssd by remember { mutableStateOf(com.example.streetpay.data.AppPrefs.showUssdScreens(context)) }
+                SettingsSwitchRow(
+                    icon = Icons.Default.Visibility,
+                    title = "Show MTN screens",
+                    supporting = if (showUssd) "MTN's menus are visible while TransPay works (for testing new steps)"
+                    else "A TransPay screen covers MTN's menus while TransPay works",
+                    checked = showUssd,
+                    onCheckedChange = { showUssd = it; com.example.streetpay.data.AppPrefs.setShowUssdScreens(context, it) }
+                )
             }
 
             // 9. Data

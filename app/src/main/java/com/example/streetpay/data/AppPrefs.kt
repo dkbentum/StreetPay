@@ -19,5 +19,12 @@ object AppPrefs {
     fun serverPort(context: Context): Int =
         prefs(context).getInt(KEY_SERVER_PORT, DEFAULT_SERVER_PORT)
 
+    /** Off (default): a TransPay screen covers the MTN dialog during USSD runs. On: show MTN's screens (for testing new steps). */
+    const val KEY_SHOW_USSD = "show_ussd_screens"
+
+    fun showUssdScreens(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_USSD, false)
+
+    fun setShowUssdScreens(context: Context, show: Boolean) = prefs(context).edit().putBoolean(KEY_SHOW_USSD, show).apply()
+
     fun isValidPort(port: Int): Boolean = port in 1024..65535
 }

@@ -74,6 +74,9 @@ object UssdRunner {
         var pinSent: Boolean = false,
         var committed: Boolean = false,
         val captured: MutableMap<String, String> = mutableMapOf(),
+        /** Cover the MTN dialog with a TransPay screen (Settings > "Show MTN screens" off). */
+        val cover: Boolean,
+        val serverMode: Boolean,
         val onFinished: (State) -> Unit
     ) {
         val movesMoney: Boolean get() = procedure.steps.any { it.commits }
@@ -109,9 +112,15 @@ object UssdRunner {
             return false
         }
         val app = context.applicationContext
-        val s = Session(procedure, app, pinSource = pinSource, confirmer = confirmer, onFinished = onFinished)
+        val s = Session(
+            procedure, app, pinSource = pinSource, confirmer = confirmer,
+            cover = !com.example.streetpay.data.AppPrefs.showUssdScreens(app),
+            serverMode = com.example.streetpay.data.AppPrefs.appMode(app) == com.example.streetpay.data.AppMode.SERVER,
+            onFinished = onFinished
+        )
         session = s
         _state.value = State.Running(procedure.id, procedure.steps.first().name)
+        refreshCover(s) // up before the dialog appears, so it never flashes
         return try {
             val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(procedure.dialCode)))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -168,6 +177,7 @@ object UssdRunner {
                         s.waitingForPin = true
                         s.screenSince = SystemClock.elapsedRealtime()
                         _state.value = State.AwaitingPin(s.procedure.id)
+                        refreshCover(s)
                         val fee = UssdEngine.amountAfter("Fee is", screen.text) ?: 0L
                         source.ask(fee) { pin, reason ->
                             handler.post {
@@ -192,6 +202,7 @@ object UssdRunner {
                 s.waitingForConfirm = true
                 s.screenSince = SystemClock.elapsedRealtime()
                 _state.value = State.AwaitingConfirm(s.procedure.id, d.data)
+                refreshCover(s)
                 val confirmer: Confirmer = s.confirmer ?: { data, decide ->
                     val svc = TransPayUssdService.instance
                     if (svc == null) decide(false)
@@ -240,6 +251,20 @@ object UssdRunner {
         s.stepIndex = next
         s.screenSince = SystemClock.elapsedRealtime()
         _state.value = State.Running(s.procedure.id, s.procedure.steps.getOrNull(next)?.name ?: "Finishing")
+        refreshCover(s)
+    }
+
+    private fun refreshCover(s: Session) {
+        if (!s.cover) return
+        val info = UssdCover.build(s.procedure, s.stepIndex, s.pinSent, s.waitingForConfirm, s.waitingForPin, s.serverMode)
+        TransPayUssdService.instance?.showCover(info) { userCancel() }
+    }
+
+    /** Cancel on the cover. Only before the PIN is typed: after that, the run must finish. */
+    fun userCancel() {
+        val s = session ?: return
+        if (s.pinSent || s.committed) return
+        abort("Cancelled by you.", null)
     }
 
     /** Stops the run from outside (timeout, user cancel). */
@@ -255,7 +280,7 @@ object UssdRunner {
         session = null
         handler.removeCallbacksAndMessages(null)
         (s.pinSource as? PinSource.InMemory)?.pin?.fill('0') // wipe the PIN as soon as the run ends
-        TransPayUssdService.instance?.hideConfirm()
+        TransPayUssdService.instance?.let { it.hideConfirm(); it.hideCover() }
         val final = outcome(result, s.committed, s.pinSent, s.movesMoney, s.captured)
         _state.value = final
         Log.i(TAG, "${s.procedure.id} finished: ${final::class.simpleName}") // never logs screen text or amounts

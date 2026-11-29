@@ -10,7 +10,9 @@ data class UssdProcedure(
     val dialCode: String,
     val steps: List<UssdStep>,
     val totalTimeoutMs: Long = 45_000,
-    val screenTimeoutMs: Long = 15_000
+    val screenTimeoutMs: Long = 15_000,
+    /** Headline on the screen that covers the MTN dialog ("Sending GHS 5.00 to 024..."). */
+    val coverTitle: String = title
 )
 
 data class UssdStep(
@@ -146,6 +148,7 @@ object MtnProcedures {
     val checkBalance = UssdProcedure(
         id = "check_balance:MTN",
         title = "Check Balance",
+        coverTitle = "Checking your MTN balance",
         dialCode = "*170#",
         steps = listOf(
             // "Unlock more deals... 1) Transfer Money 2) MoMoPay&Pay Bill 3) Airtime&Bundles 4) Allow Cash Out 5) Financial # for next"
@@ -241,6 +244,7 @@ object MtnProcedures {
         return UssdProcedure(
             id = "send_cash:MTN",
             title = "Send Cash",
+            coverTitle = "Sending GHS %d.%02d to %s".format(amountPesewas / 100, amountPesewas % 100, rxNumber),
             dialCode = "*170#",
             totalTimeoutMs = 180_000,
             screenTimeoutMs = 20_000,
