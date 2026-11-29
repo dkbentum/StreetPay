@@ -74,6 +74,31 @@ class AnnouncementTest {
         assertTrue(AnnouncementText.forTransaction(tx(network = "AirtelTigo")).endsWith("Airtel Tigo."))
     }
 
+    // ---- Pronunciation (what the voice actually receives) ----
+
+    @Test
+    fun mtnIsSpelledOutNotReadAsAWord() {
+        val spoken = com.example.streetpay.tts.Pronunciation.forSpeech(AnnouncementText.forTransaction(tx()))
+        assertEquals("Received 50 cedis from Kofi Mensah, M T N.", spoken)
+        assertEquals("the M T N menu", com.example.streetpay.tts.Pronunciation.forSpeech("the MTN menu"))
+    }
+
+    @Test
+    fun ghsIsNeverReadLiterally() {
+        val p = com.example.streetpay.tts.Pronunciation
+        assertEquals("Sent 12 cedis 50 pesewas.", p.forSpeech("Sent GHS 12.50."))
+        assertEquals("1000 cedis today", p.forSpeech("GHS1,000 today"))
+        assertEquals("amounts in cedis", p.forSpeech("amounts in GHS"))
+    }
+
+    @Test
+    fun otherNamesReadWell() {
+        val p = com.example.streetpay.tts.Pronunciation
+        assertEquals("Airtel Tigo and Telecel", p.forSpeech("AirtelTigo and Telecel"))
+        assertEquals("MoMo", p.forSpeech("MoMo"))
+        assertEquals("MTNA", p.forSpeech("MTNA")) // only the whole word
+    }
+
     // ---- Triple tap ----
 
     @Test

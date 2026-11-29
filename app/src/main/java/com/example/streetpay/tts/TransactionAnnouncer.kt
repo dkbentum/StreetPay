@@ -149,7 +149,7 @@ object TransactionAnnouncer {
         engine.setSpeechRate(prefs.getFloat(KEY_RATE, 1.0f).coerceIn(0.5f, 2.0f))
         applyLanguage(engine, prefs.getString(KEY_LANGUAGE, null))
         val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        val result = engine.speak(text, mode, null, "streetpay-${utteranceCounter++}")
+        val result = engine.speak(Pronunciation.forSpeech(text), mode, null, "streetpay-${utteranceCounter++}")
         if (result != TextToSpeech.SUCCESS) Log.w(TAG, "speak() returned $result")
     }
 
