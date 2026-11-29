@@ -73,6 +73,8 @@ object UssdRunner {
         var waitingForConfirm: Boolean = false,
         var pinSent: Boolean = false,
         var committed: Boolean = false,
+        /** False until *170# has actually been dialled (a leftover dialog may be closed first). */
+        var dialed: Boolean = false,
         val captured: MutableMap<String, String> = mutableMapOf(),
         /** Cover the MTN dialog with a TransPay screen (Settings > "Show MTN screens" off). */
         val cover: Boolean,
@@ -121,18 +123,35 @@ object UssdRunner {
         session = s
         _state.value = State.Running(procedure.id, procedure.steps.first().name)
         refreshCover(s) // up before the dialog appears, so it never flashes
-        return try {
-            val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(procedure.dialCode)))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            phoneAccount?.let { intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
-            app.startActivity(intent)
-            scheduleTimeoutCheck()
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not dial: ${e.javaClass.simpleName}")
-            finish(State.Failed(procedure.id, "Couldn't dial ${procedure.dialCode}. Allow TransPay to make calls.", false, System.currentTimeMillis()), null)
-            false
+        scheduleTimeoutCheck()
+        // An MTN dialog left open by an earlier session would be mistaken for the new one's
+        // screens: close it first, ignore its text, and dial a moment later.
+        val svc = TransPayUssdService.instance
+        val leftover = svc?.currentScreen()?.takeIf { it.normalized.isNotEmpty() }
+        if (leftover != null && svc != null) {
+            Log.i(TAG, "Closing a leftover USSD dialog before dialling")
+            s.lastAnsweredSignature = leftover.normalized
+            svc.cancelDialog()
+            handler.postDelayed({ if (session === s) dial(s, phoneAccount) }, LEFTOVER_CLOSE_MS)
+            return true
         }
+        return dial(s, phoneAccount)
+    }
+
+    private const val LEFTOVER_CLOSE_MS = 1_500L
+
+    private fun dial(s: Session, phoneAccount: PhoneAccountHandle?): Boolean = try {
+        val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(s.procedure.dialCode)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        phoneAccount?.let { intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
+        s.appContext.startActivity(intent)
+        s.dialed = true
+        s.screenSince = SystemClock.elapsedRealtime()
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not dial: ${e.javaClass.simpleName}")
+        finish(State.Failed(s.procedure.id, "Couldn't dial ${s.procedure.dialCode}. Allow TransPay to make calls.", false, System.currentTimeMillis()), null)
+        false
     }
 
     private fun scheduleTimeoutCheck() {
@@ -157,7 +176,7 @@ object UssdRunner {
     /** Called by the accessibility service for every screen of the phone's USSD dialog. */
     fun onScreen(service: TransPayUssdService, screen: UssdScreen) {
         val s = session ?: return
-        if (s.waitingForPin || s.waitingForConfirm) return
+        if (!s.dialed || s.waitingForPin || s.waitingForConfirm) return
         val signature = screen.normalized
         // Don't react to our own answer still being on screen.
         if (signature == s.lastAnsweredSignature) return
@@ -217,7 +236,10 @@ object UssdRunner {
                         val svc = TransPayUssdService.instance
                         // The MTN session may have ended while the person was deciding: only answer
                         // if the same summary is still on screen.
-                        val stillThere = svc?.currentScreen()?.normalized == signature
+                        // Same summary screen still up (its text may have been re-read slightly differently).
+                        val stillThere = svc?.currentScreen()?.let { cur ->
+                            cur.normalized == signature || (cur.hasInput && s.procedure.steps.getOrNull(s.stepIndex)?.matches?.invoke(cur) == true)
+                        } == true
                         when {
                             !ok -> {
                                 svc?.cancelDialog()
@@ -285,6 +307,13 @@ object UssdRunner {
         TransPayUssdService.instance?.let { it.hideConfirm(); it.hideCover() }
         val final = outcome(result, s.committed, s.pinSent, s.movesMoney, s.captured)
         _state.value = final
+        // MTN sometimes shows one more message after the session is closed: dismiss it so it can't
+        // be mistaken for the next session's first screen.
+        handler.postDelayed({
+            if (session == null) TransPayUssdService.instance?.let { svc ->
+                svc.currentScreen()?.takeIf { it.normalized.isNotEmpty() && !it.hasInput }?.let { svc.closeDialog() }
+            }
+        }, 2_500)
         Log.i(TAG, "${s.procedure.id} finished: ${final::class.simpleName}") // never logs screen text or amounts
         s.onFinished(final)
     }
