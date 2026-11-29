@@ -206,6 +206,8 @@ object UssdRunner {
                 val confirmer: Confirmer = s.confirmer ?: { data, decide ->
                     val svc = TransPayUssdService.instance
                     if (svc == null) decide(false)
+                    // With the cover up, the name appears on the cover itself; otherwise a small box.
+                    else if (s.cover && svc.showCoverConfirm(data, decide)) Unit
                     else svc.showConfirm("Confirm before sending", MtnProcedures.confirmLines(data), "Yes, continue", decide)
                 }
                 confirmer(d.data) { ok ->

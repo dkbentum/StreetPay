@@ -166,7 +166,14 @@ class TransPayUssdService : AccessibilityService() {
         val stepLabel: TextView,
         val progress: GlowProgressView,
         val cancel: TextView,
-        var onCancel: () -> Unit = {}
+        /** Everything about progress; hidden while the name is being confirmed. */
+        val progressGroup: List<View>,
+        val confirmPanel: LinearLayout,
+        val confirmName: TextView,
+        val confirmMoney: TextView,
+        val confirmMtn: TextView,
+        var onCancel: () -> Unit = {},
+        var onConfirm: ((Boolean) -> Unit)? = null
     )
 
     private var cover: Cover? = null
@@ -187,7 +194,45 @@ class TransPayUssdService : AccessibilityService() {
             }
             c.cancel.isEnabled = info.canCancel
             c.cancel.alpha = if (info.canCancel) 1f else 0.35f
+            if (c.onConfirm == null) setConfirmVisible(c, false)
         }
+    }
+
+    /**
+     * Shows MTN's recipient name on the cover itself with Cancel / Yes, send. Returns false when
+     * there's no cover (then the small box is used). [onResult] is called once.
+     */
+    fun showCoverConfirm(data: Map<String, String>, onResult: (Boolean) -> Unit): Boolean {
+        val c = cover ?: return false
+        handler.post {
+            fun money(key: String) = data[key]?.toLongOrNull()?.let { "GHS %d.%02d".format(it / 100, it % 100) }
+            c.confirmName.text = data[MtnProcedures.KEY_CONFIRM_NAME] ?: "Unknown name"
+            c.confirmMoney.text = listOfNotNull(
+                money(MtnProcedures.KEY_CONFIRM_AMOUNT),
+                money(MtnProcedures.KEY_FEE)?.let { "fee $it" },
+                money(MtnProcedures.KEY_TAX)?.takeIf { data[MtnProcedures.KEY_TAX] != "0" }?.let { "tax $it" },
+                money(MtnProcedures.KEY_TOTAL)?.let { "total $it" }
+            ).joinToString("  \u00b7  ")
+            val mtn = data[MtnProcedures.KEY_SUMMARY_TEXT]
+            c.confirmMtn.text = mtn?.let { "MTN: $it" }.orEmpty()
+            c.confirmMtn.visibility = if (mtn.isNullOrEmpty()) View.GONE else View.VISIBLE
+            c.onConfirm = onResult
+            setConfirmVisible(c, true)
+        }
+        return true
+    }
+
+    private fun answerConfirm(c: Cover, ok: Boolean) {
+        val cb = c.onConfirm ?: return
+        c.onConfirm = null
+        setConfirmVisible(c, false)
+        cb(ok)
+    }
+
+    private fun setConfirmVisible(c: Cover, show: Boolean) {
+        c.confirmPanel.visibility = if (show) View.VISIBLE else View.GONE
+        c.progressGroup.forEach { it.visibility = if (show) View.GONE else View.VISIBLE }
+        if (show) { c.confirmPanel.alpha = 0f; c.confirmPanel.animate().alpha(1f).setDuration(200).start() }
     }
 
     private fun createCover(simple: Boolean): Cover? {
@@ -258,12 +303,79 @@ class TransPayUssdService : AccessibilityService() {
             setPadding(0, dp(18), 0, dp(6))
         }
         column.addView(detail)
-        if (!simple) column.addView(TextView(this).apply {
+        val dontTouch = TextView(this).apply {
             text = UssdCover.DONT_TOUCH
             textSize = 14f
             setTextColor(CoverColors.TEXT_MUTED)
             gravity = Gravity.CENTER
+            visibility = if (simple) View.GONE else View.VISIBLE
+        }
+        column.addView(dontTouch)
+
+        // Name confirmation, shown in place of the progress at the MTN summary step.
+        val confirmPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+        }
+        confirmPanel.addView(TextView(this).apply {
+            text = "SENDING TO"
+            textSize = 13f
+            letterSpacing = 0.15f
+            setTextColor(CoverColors.GOLD_LIGHT)
+            gravity = Gravity.CENTER
         })
+        val confirmName = TextView(this).apply {
+            textSize = 28f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(CoverColors.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(8))
+        }
+        confirmPanel.addView(confirmName)
+        val confirmMoney = TextView(this).apply {
+            textSize = 16f
+            setTextColor(CoverColors.TEXT)
+            gravity = Gravity.CENTER
+        }
+        confirmPanel.addView(confirmMoney)
+        val confirmMtn = TextView(this).apply {
+            textSize = 12f
+            setTextColor(CoverColors.TEXT_MUTED)
+            gravity = Gravity.CENTER
+            maxLines = 4
+            setPadding(0, dp(12), 0, 0)
+        }
+        confirmPanel.addView(confirmMtn)
+        confirmPanel.addView(TextView(this).apply {
+            text = "Is this the right person? Only send if the name is correct."
+            textSize = 15f
+            setTextColor(CoverColors.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(16))
+        })
+        fun pill(label: String, filled: Boolean) = TextView(this).apply {
+            text = label
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(if (filled) Color.rgb(0x1B, 0x1B, 0x1F) else CoverColors.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                if (filled) setColor(CoverColors.GOLD)
+                else { setColor(Color.argb(0x1A, 0xFF, 0xFF, 0xFF)); setStroke(dp(1), Color.argb(0x99, 0xFF, 0xFF, 0xFF)) }
+            }
+            isClickable = true
+        }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val confirmNo = pill("Cancel", filled = false)
+        val confirmYes = pill("Yes, send", filled = true)
+        buttons.addView(confirmNo, LinearLayout.LayoutParams(0, wrap, 1f).apply { marginEnd = dp(8) })
+        buttons.addView(confirmYes, LinearLayout.LayoutParams(0, wrap, 1f).apply { marginStart = dp(8) })
+        confirmPanel.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, wrap))
+        column.addView(confirmPanel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, wrap))
+
         column.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         // Bottom: pill-shaped outline Cancel.
@@ -284,7 +396,11 @@ class TransPayUssdService : AccessibilityService() {
             setOnClickListener { if (isEnabled) created.onCancel() }
         }
         column.addView(cancel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, wrap))
-        created = Cover(root, title, detail, stepLabel, progress, cancel)
+        val progressGroup = listOfNotNull(title, progress, stepLabel.takeIf { !simple }, detail, dontTouch.takeIf { !simple }, cancel)
+        created = Cover(root, title, detail, stepLabel, progress, cancel, progressGroup,
+            confirmPanel, confirmName, confirmMoney, confirmMtn)
+        confirmNo.setOnClickListener { answerConfirm(created, false) }
+        confirmYes.setOnClickListener { answerConfirm(created, true) }
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -308,6 +424,7 @@ class TransPayUssdService : AccessibilityService() {
         handler.post {
             val c = cover ?: return@post
             cover = null
+            c.onConfirm = null
             runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(c.root) }
         }
     }
