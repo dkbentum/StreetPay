@@ -14,8 +14,9 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import com.example.streetpay.UssdPromptParser
 
@@ -162,8 +163,9 @@ class TransPayUssdService : AccessibilityService() {
         val root: View,
         val title: TextView,
         val detail: TextView,
-        val progress: ProgressBar,
-        val cancel: Button,
+        val stepLabel: TextView,
+        val progress: GlowProgressView,
+        val cancel: TextView,
         var onCancel: () -> Unit = {}
     )
 
@@ -180,63 +182,109 @@ class TransPayUssdService : AccessibilityService() {
             c.title.text = info.title
             c.detail.text = info.detail
             if (!info.simple) {
-                c.progress.max = info.totalSteps
-                c.progress.progress = info.stepNumber
+                c.stepLabel.text = "Step ${info.stepNumber} of ${info.totalSteps}"
+                c.progress.setProgress(info.stepNumber.toFloat() / info.totalSteps)
             }
             c.cancel.isEnabled = info.canCancel
-            c.cancel.alpha = if (info.canCancel) 1f else 0.4f
+            c.cancel.alpha = if (info.canCancel) 1f else 0.35f
         }
     }
 
     private fun createCover(simple: Boolean): Cover? {
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
-        val dark = Color.rgb(0x1B, 0x1B, 0x1F)
-        val muted = Color.rgb(0x5F, 0x5E, 0x66)
-        val root = LinearLayout(this).apply {
+        val match = FrameLayout.LayoutParams.MATCH_PARENT
+        val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
+
+        val root = FrameLayout(this).apply { isClickable = true } // swallow touches meant for the dialog
+        root.addView(CoverBackgroundView(this), FrameLayout.LayoutParams(match, match))
+
+        val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(32), dp(32), dp(32), dp(32))
-            setBackgroundColor(Color.rgb(0xF6, 0xF6, 0xFA))
-            isClickable = true // swallow touches meant for the dialog underneath
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(32), dp(48), dp(32), dp(40))
         }
-        root.addView(TextView(this).apply {
+        root.addView(column, FrameLayout.LayoutParams(match, match))
+
+        // Top: brand name.
+        column.addView(TextView(this).apply {
             text = "TransPay"
-            textSize = 16f
-            setTextColor(muted)
+            textSize = 18f
+            letterSpacing = 0.12f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(CoverColors.TEXT_MUTED)
             gravity = Gravity.CENTER
         })
+        column.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        // Centre: logo with a breathing glow behind it.
+        val logoBox = FrameLayout(this)
+        logoBox.addView(GlowView(this), FrameLayout.LayoutParams(dp(260), dp(260), Gravity.CENTER))
+        logoBox.addView(ImageView(this).apply {
+            setImageResource(com.example.streetpay.R.drawable.ic_app_logo)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(Color.TRANSPARENT) }
+            clipToOutline = true
+            elevation = dp(10).toFloat()
+        }, FrameLayout.LayoutParams(dp(120), dp(120), Gravity.CENTER))
+        column.addView(logoBox, LinearLayout.LayoutParams(dp(260), dp(260)))
+
         val title = TextView(this).apply {
             textSize = 24f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(dark)
+            setTextColor(CoverColors.TEXT)
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(20))
+            setPadding(0, dp(8), 0, dp(24))
         }
-        root.addView(title)
-        val progress = if (simple) ProgressBar(this).apply { isIndeterminate = true }
-        else ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = false }
-        root.addView(progress, LinearLayout.LayoutParams(if (simple) dp(56) else LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        column.addView(title)
+
+        val progress = GlowProgressView(this, indeterminate = simple)
+        column.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(18)))
+
+        val stepLabel = TextView(this).apply {
+            textSize = 13f
+            letterSpacing = 0.06f
+            setTextColor(CoverColors.GOLD_LIGHT)
+            gravity = Gravity.END
+            setPadding(0, dp(6), 0, 0)
+            visibility = if (simple) View.GONE else View.VISIBLE
+        }
+        column.addView(stepLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, wrap))
+
         val detail = TextView(this).apply {
             textSize = 17f
-            setTextColor(dark)
+            setTextColor(CoverColors.TEXT)
             gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(8))
+            setPadding(0, dp(18), 0, dp(6))
         }
-        root.addView(detail)
-        if (!simple) root.addView(TextView(this).apply {
+        column.addView(detail)
+        if (!simple) column.addView(TextView(this).apply {
             text = UssdCover.DONT_TOUCH
-            textSize = 15f
-            setTextColor(muted)
+            textSize = 14f
+            setTextColor(CoverColors.TEXT_MUTED)
             gravity = Gravity.CENTER
         })
+        column.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        // Bottom: pill-shaped outline Cancel.
         lateinit var created: Cover
-        val cancel = Button(this).apply {
+        val cancel = TextView(this).apply {
             text = "Cancel"
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(CoverColors.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.argb(0x1A, 0xFF, 0xFF, 0xFF))
+                setStroke(dp(1), Color.argb(0x99, 0xFF, 0xFF, 0xFF))
+            }
+            isClickable = true
             setOnClickListener { if (isEnabled) created.onCancel() }
         }
-        root.addView(cancel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(32) })
-        created = Cover(root, title, detail, progress, cancel)
+        column.addView(cancel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, wrap))
+        created = Cover(root, title, detail, stepLabel, progress, cancel)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -247,6 +295,8 @@ class TransPayUssdService : AccessibilityService() {
         )
         return try {
             (getSystemService(WINDOW_SERVICE) as WindowManager).addView(root, params)
+            root.alpha = 0f
+            root.animate().alpha(1f).setDuration(220).start()
             cover = created
             created
         } catch (e: Exception) {
