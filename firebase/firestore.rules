@@ -183,6 +183,29 @@ service cloud.firestore {
         allow read: if signedIn() && (uid() == devUid || isOwner());
         allow create, update: if isOwner();
         allow delete: if isOwner() || (signedIn() && uid() == devUid);
+
+        // Replies from the Server phone to this device (encrypted with the device's own key).
+        match /inbox/{msgId} {
+          allow create: if isOwner()
+            && onlyKeys(['c', 'createdAt'])
+            && request.resource.data.c is string
+            && request.resource.data.c.size() <= 8000;
+          allow read, delete: if signedIn() && uid() == devUid;
+          allow update: if false;
+        }
+      }
+
+      // Commands from approved devices to the Server phone (balance check, Send Cash, answers).
+      // Encrypted with the device's own key; the Server phone reads and deletes each one once.
+      match /cmds/{cmdId} {
+        allow create: if isDevice()
+          && onlyKeys(['by', 'c', 'createdAt'])
+          && request.resource.data.by == uid()
+          && request.resource.data.c is string
+          && request.resource.data.c.size() <= 4000
+          && request.resource.data.createdAt == request.time;
+        allow read, delete: if isOwner();
+        allow update: if false;
       }
 
       // Encrypted transaction feed. Devices may only flip the seen flag (and say they did).

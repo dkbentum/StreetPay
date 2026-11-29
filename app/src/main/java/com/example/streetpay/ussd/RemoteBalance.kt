@@ -103,6 +103,12 @@ class RemotePinBroker(private val clock: () -> Long, private val ttlMs: Long = U
 
     @Synchronized
     fun isPending(requestId: String) = pending.containsKey(requestId)
+
+    /** Fails one waiting request (its asker went away). */
+    @Synchronized
+    fun fail(requestId: String, reason: String) {
+        pending.remove(requestId)?.deliver?.invoke(null, reason)
+    }
 }
 
 /** How Analytics shows the balance: newest source wins; a newer USSD result that differs is flagged. */

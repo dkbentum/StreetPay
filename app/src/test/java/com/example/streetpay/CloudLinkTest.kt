@@ -29,6 +29,16 @@ class CloudLinkTest {
     }
 
     @Test
+    fun phoneOpensThePinTheBrowserSealed() {
+        val sealed = "050505050505050505050505:8ae549d5cb75ef0fc49044c1050d18365e9c2666"
+        val pin = com.example.streetpay.ussd.RemotePinCrypto.open(key, "r1", "n1", sealed)
+        assertEquals("1234", pin?.let { String(it) })
+        assertNull(com.example.streetpay.ussd.RemotePinCrypto.open(key, "r2", "n1", sealed))     // other request
+        assertNull(com.example.streetpay.ussd.RemotePinCrypto.open(key, "r1", "n2", sealed))     // other nonce
+        assertNull(com.example.streetpay.ussd.RemotePinCrypto.open(ByteArray(32), "r1", "n1", sealed)) // other device
+    }
+
+    @Test
     fun qrFragmentRoundTrip() {
         val frag = CloudLinkCrypto.linkFragment("abc123", key)
         assertEquals("abc123.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc", frag) // base64url, no padding: what the web app parses

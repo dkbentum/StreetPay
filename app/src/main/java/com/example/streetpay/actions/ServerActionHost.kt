@@ -35,18 +35,20 @@ object ServerActionHost {
 
     /** requestId -> waiting name confirmation. Touched on the main thread only. */
     private val confirms = mutableMapOf<String, (Boolean) -> Unit>()
+    /** requestId -> who asked (paired phone or a linked browser); answers must come from them. */
+    private val peers = java.util.concurrent.ConcurrentHashMap<String, RemotePeer>()
 
-    fun onRequest(context: Context, message: JSONObject) {
+    fun onRequest(context: Context, message: JSONObject, peer: RemotePeer = PairedPhonePeer) {
         val app = context.applicationContext
         val req = RemoteActionProtocol.parseRequest(message)
         if (req == null) {
-            message.optString("requestId").takeIf { it.isNotBlank() }?.let { reject(it, "The server phone didn't understand the request. Nothing was sent.") }
+            message.optString("requestId").takeIf { it.isNotBlank() }?.let { reject(peer, it, "The server phone didn't understand the request. Nothing was sent.") }
             return
         }
         scope.launch {
             val valid = when (val v = RemoteActionProtocol.validate(req)) {
                 is ValidationResult.Valid -> v.action
-                is ValidationResult.Invalid -> { reject(req.requestId, "The details aren't valid (${v.errors.values.first()}). Nothing was sent."); return@launch }
+                is ValidationResult.Invalid -> { reject(peer, req.requestId, "The details aren't valid (${v.errors.values.first()}). Nothing was sent."); return@launch }
             }
             val problem = when {
                 UssdRunner.isActive -> "The server phone is busy with another MTN session. Try again in a minute."
@@ -57,7 +59,7 @@ object ServerActionHost {
                 !UssdRunner.isServiceEnabled(app) -> "On the server phone, switch on TransPay USSD in Accessibility settings."
                 else -> null
             }
-            if (problem != null) { reject(req.requestId, problem.removeSuffix(".") + ". Nothing was sent."); return@launch }
+            if (problem != null) { reject(peer, req.requestId, problem.removeSuffix(".") + ". Nothing was sent."); return@launch }
 
             // Keep a history entry on this phone, and apply this phone's limits.
             val now = System.currentTimeMillis()
@@ -73,7 +75,7 @@ object ServerActionHost {
                 agentCode = null,
                 mode = AppMode.SERVER.name,
                 status = RunStatus.RUNNING.name,
-                statusReason = "Requested from the paired phone",
+                statusReason = "Requested from ${peer.label}",
                 createdAt = now,
                 updatedAt = now
             )
@@ -82,55 +84,57 @@ object ServerActionHost {
             dao.insert(run)
             when (val limit = LimitCheck.check(app, run)) {
                 PreflightResult.Pass -> Unit
-                is PreflightResult.Block -> { finishRun(app, run, false, limit.reason); reject(req.requestId, limit.reason); return@launch }
+                is PreflightResult.Block -> { finishRun(app, run, false, limit.reason); reject(peer, req.requestId, limit.reason); return@launch }
                 is PreflightResult.Escalate -> {
                     val reason = com.example.streetpay.safety.LimitRules.overLimitReason(limit.decision.limitPesewas) +
                         ". Over-limit sends must be done on the server phone itself. Nothing was sent."
-                    finishRun(app, run, false, reason); reject(req.requestId, reason); return@launch
+                    finishRun(app, run, false, reason); reject(peer, req.requestId, reason); return@launch
                 }
             }
-            withContext(Dispatchers.Main) { start(app, req, run) }
+            peers[req.requestId] = peer
+            withContext(Dispatchers.Main) { start(app, req, run, peer) }
         }
     }
 
-    private fun start(app: Context, req: RemoteActionProtocol.Request, run: ActionRunEntity) {
+    private fun start(app: Context, req: RemoteActionProtocol.Request, run: ActionRunEntity, peer: RemotePeer) {
         val pin = UssdRunner.PinSource.Remote { fee, deliver ->
             val nonce = broker.open(req.requestId, deliver)
-            val sent = ServerSyncHost.sendToPairedDevice(SyncProtocol.message(SyncProtocol.PIN_REQUEST) {
+            val sent = peer.send(SyncProtocol.message(SyncProtocol.PIN_REQUEST) {
                 put("requestId", req.requestId)
                 put("nonce", nonce)
                 put("feePesewas", fee)
                 put("purpose", "send_cash")
                 put("ttlMs", UssdRunner.PIN_WAIT_MS)
             })
-            if (!sent) broker.failAll("The paired phone is not connected.")
+            if (!sent) broker.fail(req.requestId, "Couldn't reach ${peer.label}.")
         }
         val confirmer: com.example.streetpay.ussd.Confirmer = { data, decide ->
             confirms[req.requestId] = decide
-            if (!ServerSyncHost.sendToPairedDevice(RemoteActionProtocol.confirmRequest(req.requestId, data))) {
+            if (!peer.send(RemoteActionProtocol.confirmRequest(req.requestId, data))) {
                 confirms.remove(req.requestId)
                 decide(false)
-            } else status(req.requestId, "Confirm the name MTN shows")
+            } else status(peer, req.requestId, "Confirm the name MTN shows")
         }
         val procedure = MtnProcedures.sendCash(run.phone, run.amountPesewas, run.reference)
         val started = UssdRunner.start(app, procedure, BalanceCheck.chosenSimHandle(app), pin, confirmer) { result ->
             main.post { confirms.remove(req.requestId) }
-            scope.launch { onFinished(app, req, run, result) }
+            scope.launch { onFinished(app, req, run, result, peer); peers.remove(req.requestId) }
         }
         if (!started && UssdRunner.isActive) scope.launch {
             finishRun(app, run, false, "The server phone was busy. Nothing was sent.")
-            reject(req.requestId, "The server phone was busy. Nothing was sent.")
-        } else status(req.requestId, "Server phone is following MTN's screens")
+            reject(peer, req.requestId, "The server phone was busy. Nothing was sent.")
+            peers.remove(req.requestId)
+        } else status(peer, req.requestId, "Server phone is following MTN's screens")
     }
 
-    private suspend fun onFinished(app: Context, req: RemoteActionProtocol.Request, run: ActionRunEntity, result: UssdRunner.State) {
+    private suspend fun onFinished(app: Context, req: RemoteActionProtocol.Request, run: ActionRunEntity, result: UssdRunner.State, peer: RemotePeer) {
         when (result) {
             is UssdRunner.State.Done -> {
                 val text = SendCashResult.successText(run.amountPesewas, result.result)
                 finishRun(app, run, true, text)
                 val balance = result.result[MtnProcedures.KEY_BALANCE]?.toLongOrNull()
                 balance?.let { BalanceCheck.recordBalanceFromUssd(app, it, result.at) }
-                send(RemoteActionProtocol.Result(
+                send(peer, RemoteActionProtocol.Result(
                     req.requestId, ok = true, uncertain = false, reason = text,
                     transactionId = result.result[MtnProcedures.KEY_TRANSACTION_ID],
                     sentName = result.result[MtnProcedures.KEY_SENT_NAME] ?: result.result[MtnProcedures.KEY_CONFIRM_NAME],
@@ -139,14 +143,16 @@ object ServerActionHost {
             }
             is UssdRunner.State.Failed -> {
                 finishRun(app, run, false, result.reason)
-                send(RemoteActionProtocol.Result(req.requestId, false, result.uncertain, result.reason, null, null, null, result.at))
+                send(peer, RemoteActionProtocol.Result(req.requestId, false, result.uncertain, result.reason, null, null, null, result.at))
             }
             else -> Unit
         }
         Log.i(TAG, "Remote Send Cash ended: ${result::class.simpleName}") // no amounts, numbers or names
     }
 
-    fun onConfirmResponse(requestId: String, approved: Boolean) {
+    /** Only the one who asked may answer ([peerId]). */
+    fun onConfirmResponse(requestId: String, approved: Boolean, peerId: String = PairedPhonePeer.id) {
+        if (peers[requestId]?.id != peerId) return
         main.post { confirms.remove(requestId)?.invoke(approved) }
     }
 
@@ -156,12 +162,9 @@ object ServerActionHost {
     }
 
     fun onPairedDisconnected() {
-        broker.failAll("The paired phone disconnected.")
-        main.post {
-            val waiting = confirms.values.toList()
-            confirms.clear()
-            waiting.forEach { it(false) }
-        }
+        val ids = peers.filterValues { it.id == PairedPhonePeer.id }.keys
+        ids.forEach { broker.fail(it, "The paired phone disconnected.") }
+        main.post { ids.forEach { confirms.remove(it)?.invoke(false) } }
     }
 
     private suspend fun finishRun(app: Context, run: ActionRunEntity, ok: Boolean, reason: String) {
@@ -169,15 +172,15 @@ object ServerActionHost {
             .setStatus(run.id, (if (ok) RunStatus.SUCCEEDED else RunStatus.FAILED).name, reason, System.currentTimeMillis())
     }
 
-    private fun status(requestId: String, step: String) {
-        ServerSyncHost.sendToPairedDevice(RemoteActionProtocol.status(requestId, step))
+    private fun status(peer: RemotePeer, requestId: String, step: String) {
+        peer.send(RemoteActionProtocol.status(requestId, step))
     }
 
-    private fun reject(requestId: String, reason: String) =
-        send(RemoteActionProtocol.Result(requestId, false, false, reason, null, null, null, System.currentTimeMillis()))
+    private fun reject(peer: RemotePeer, requestId: String, reason: String) =
+        send(peer, RemoteActionProtocol.Result(requestId, false, false, reason, null, null, null, System.currentTimeMillis()))
 
-    private fun send(r: RemoteActionProtocol.Result) {
-        if (!ServerSyncHost.sendToPairedDevice(RemoteActionProtocol.result(r))) {
+    private fun send(peer: RemotePeer, r: RemoteActionProtocol.Result) {
+        if (!peer.send(RemoteActionProtocol.result(r))) {
             Log.w(TAG, "Couldn't deliver the result to the paired phone") // its own timeout tells the person to check
         }
     }

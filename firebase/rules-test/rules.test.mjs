@@ -156,3 +156,24 @@ test("links: only approved devices read the feed, and may only change the seen f
   await assertSucceeds(deleteDoc(doc(db("web1"), "links", "s1", "devices", "web1")));
   await assertFails(getDoc(tx("web1")));
 });
+
+test("links: approved devices send commands as themselves; only the server reads them", async () => {
+  await linkWithDevice();
+  const cmd = (as, by) => setDoc(doc(db(as), "links", "s1", "cmds", "c-" + as + by), { by, c: "x", createdAt: serverTimestamp() });
+  await assertFails(cmd("web1", "web1"));                       // not approved yet
+  await assertSucceeds(setDoc(doc(db("server"), "links", "s1", "devices", "web1"), { status: "approved", wrappedKey: "w", keyVersion: 1 }));
+  await assertSucceeds(cmd("web1", "web1"));
+  await assertFails(cmd("web1", "web2"));                       // can't pretend to be another device
+  await assertFails(getDoc(doc(db("web1"), "links", "s1", "cmds", "c-web1web1")));
+  await assertSucceeds(getDoc(doc(db("server"), "links", "s1", "cmds", "c-web1web1")));
+});
+
+test("links: each device reads only its own inbox; only the server writes to it", async () => {
+  await linkWithDevice();
+  const inbox = (as, dev) => doc(db(as), "links", "s1", "devices", dev, "inbox", "m1");
+  await assertSucceeds(setDoc(inbox("server", "web1"), { c: "x", createdAt: serverTimestamp() }));
+  await assertFails(setDoc(inbox("web1", "web1"), { c: "x", createdAt: serverTimestamp() }));
+  await assertSucceeds(getDoc(inbox("web1", "web1")));
+  await assertFails(getDoc(inbox("web2", "web1")));
+  await assertSucceeds(deleteDoc(inbox("web1", "web1")));
+});

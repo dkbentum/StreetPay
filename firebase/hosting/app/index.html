@@ -87,6 +87,21 @@
       <button id="btn-lock" class="secondary">Lock now</button>
       <button id="btn-unlink" class="danger">Unlink this device</button>
     </div>
+    <div class="balance-card">
+      <div class="bal-top">
+        <div>
+          <div class="stat-label">MoMo balance</div>
+          <div id="bal-value" class="bal-value">—</div>
+        </div>
+        <button id="bal-refresh" class="round" aria-label="Check balance with MTN">⟳</button>
+      </div>
+      <div id="bal-sms" class="bal-line">From last SMS: none yet</div>
+      <div id="bal-ussd" class="bal-line">Checked via USSD: not yet</div>
+      <div id="bal-error" class="bal-line err"></div>
+    </div>
+    <div class="action-row">
+      <button id="btn-send">Send cash</button>
+    </div>
     <div class="stats">
       <div class="stat"><div class="stat-label">Received today</div><div id="stat-in" class="stat-val in">GHS 0.00</div></div>
       <div class="stat"><div class="stat-label">Sent today</div><div id="stat-out" class="stat-val out">GHS 0.00</div></div>
@@ -101,6 +116,11 @@
     <main id="list"></main>
     <p id="empty" class="muted center hidden">No payments yet.</p>
   </section>
+
+  <!-- Pop-up for PIN, name confirmation, Send Cash form and results -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div id="modal-box" class="modal-box"></div>
+  </div>
 
   <script src="../config.js"></script>
   <script type="module" src="app.js"></script>

@@ -153,7 +153,7 @@ function showWait() {
 
 // ---------------- lock ----------------
 function showLock(message) {
-  stop(); linkKey = null; dataKey = null; txs = [];
+  stop(); linkKey = null; dataKey = null; txs = []; closeModal();
   const s = load();
   $("lock-title").textContent = s?.name ? `TransPay · ${s.name}` : "TransPay";
   $("lock-error").textContent = message || "";
@@ -189,6 +189,7 @@ function openMain() {
   show("screen-main");
   firstFeed = true;
   stop();
+  listenInbox(s);
   // Device record: our wrapped data key, or gone if this device was removed.
   unsubs.push(onSnapshot(doc(db, "links", s.sid, "devices", s.uid), async (snap) => {
     if (!snap.exists()) { stop(); save(null); linkKey = null; show("screen-removed"); return; }
@@ -228,6 +229,7 @@ function listenFeed(s) {
     firstFeed = false;
     txs = fresh;
     render();
+    updateBalance();
   }, (err) => { console.warn(err); setConn("No access", "bad"); });
   unsubs.push(() => { feedUnsub?.(); feedUnsub = null; });
 }
@@ -324,5 +326,257 @@ document.querySelectorAll(".chip").forEach((b) => b.onclick = () => {
   document.querySelectorAll(".chip").forEach((x) => x.classList.toggle("active", x === b));
   render();
 });
+
+// =====================================================================
+// Stage 2: balance check and Send Cash, carried out by the Server phone
+// Commands go to /links/{sid}/cmds encrypted with this device's link key K; replies come back
+// to this device's inbox, also encrypted with K. Same messages as the paired Android phone uses.
+// =====================================================================
+
+const MTN_PREFIXES = ["024", "025", "053", "054", "055", "059"];
+const BALANCE_TIMEOUT_MS = 120000;
+const SEND_TIMEOUT_MS = 5 * 60000;
+let current = null;          // { kind: "balance" | "send", requestId, timer, details }
+let pinTimer = null;
+
+const hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+const newId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+const ghs = (p) => "GHS " + Math.floor(p / 100) + "." + String(p % 100).padStart(2, "0");
+
+async function sendCmd(message) {
+  const s = load();
+  const ref = doc(collection(db, "links", s.sid, "cmds"));
+  const k = await aesKey(linkKey);
+  const c = await sealBytes(k, enc.encode(JSON.stringify({ v: 1, ...message })), "cmd|" + ref.id);
+  await setDoc(ref, { by: s.uid, c, createdAt: serverTimestamp() });
+}
+
+function listenInbox(s) {
+  const q = query(collection(db, "links", s.sid, "devices", s.uid, "inbox"), orderBy("createdAt"));
+  unsubs.push(onSnapshot(q, async (snap) => {
+    for (const ch of snap.docChanges()) {
+      if (ch.type !== "added") continue;
+      const d = ch.doc;
+      deleteDoc(d.ref).catch(() => {});
+      try {
+        const k = await aesKey(linkKey);
+        const msg = JSON.parse(dec.decode(await openBytes(k, d.data().c, "msg|" + d.id)));
+        onMessage(msg);
+      } catch (err) { console.warn("Unreadable reply", err); }
+    }
+  }, (err) => console.warn(err)));
+}
+
+function onMessage(m) {
+  if (!current || m.requestId !== current.requestId) return; // only answers to what this device asked
+  switch (m.t) {
+    case "pinRequest": askPin(m); break;
+    case "confirmRequest": askName(m); break;
+    case "actionStatus": if (current.kind === "send") showProgress(m.step); break;
+    case "balanceResult": finishBalance(m); break;
+    case "actionResult": finishSend(m); break;
+  }
+}
+
+// ---------------- modal ----------------
+function openModal(...children) { $("modal-box").replaceChildren(...children); $("modal").classList.remove("hidden"); }
+function closeModal() { $("modal").classList.add("hidden"); $("modal-box").replaceChildren(); clearInterval(pinTimer); }
+function btn(text, cls, onclick) { const b = el("button", cls, text); b.type = "button"; b.onclick = onclick; return b; }
+function row(...buttons) { const r = el("div", "row"); r.append(...buttons); return r; }
+function input(label, attrs) {
+  const l = el("label", null, label);
+  const i = document.createElement("input");
+  Object.entries(attrs || {}).forEach(([k, v]) => i.setAttribute(k, v));
+  l.append(i);
+  return [l, i];
+}
+
+// ---------------- balance ----------------
+const when = (ms) => new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function updateBalance() {
+  const sms = txs.filter((t) => !t.suspicious && t.balance != null).sort((a, b) => b.timestamp - a.timestamp)[0];
+  const ussd = JSON.parse(localStorage.getItem("transpay.ussdBalance") || "null");
+  $("bal-sms").textContent = sms ? `From last SMS: GHS ${Number(sms.balance).toFixed(2)} · ${when(sms.timestamp)}` : "From last SMS: none yet";
+  $("bal-ussd").textContent = ussd ? `Checked via USSD: ${ghs(ussd.current)} · ${when(ussd.at)}` : "Checked via USSD: not yet";
+  const newest = [sms && { v: Math.round(sms.balance * 100), at: sms.timestamp }, ussd && { v: ussd.current, at: ussd.at }]
+    .filter(Boolean).sort((a, b) => b.at - a.at)[0];
+  $("bal-value").textContent = newest ? ghs(newest.v) : "—";
+}
+
+$("bal-refresh").onclick = async () => {
+  if (current) return;
+  $("bal-error").textContent = "";
+  const requestId = newId();
+  current = { kind: "balance", requestId,
+    timer: setTimeout(() => finishBalance({ ok: false, reason: "No answer from the server phone." }), BALANCE_TIMEOUT_MS) };
+  $("bal-refresh").classList.add("spin");
+  try { await sendCmd({ t: "balanceRequest", requestId }); }
+  catch (err) { console.warn(err); finishBalance({ ok: false, reason: "Couldn't reach the server phone. Check the internet." }); }
+};
+
+function finishBalance(m) {
+  if (!current || current.kind !== "balance") return;
+  clearTimeout(current.timer);
+  current = null;
+  closeModal();
+  $("bal-refresh").classList.remove("spin");
+  if (m.ok && m.currentPesewas != null) {
+    localStorage.setItem("transpay.ussdBalance", JSON.stringify({ current: m.currentPesewas, at: m.at || Date.now() }));
+    updateBalance();
+  } else {
+    $("bal-error").textContent = "Couldn't check balance: " + (m.reason || "unknown problem");
+  }
+}
+
+// ---------------- PIN (typed each time, sealed for this one request) ----------------
+// Same as the paired phone: key = HMAC-SHA256(K, "pin|requestId|nonce"), AES-GCM, requestId as AAD,
+// written as hex(iv) + ":" + hex(ciphertext).
+async function sealPin(requestId, nonce, pin) {
+  const hk = await crypto.subtle.importKey("raw", linkKey, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const raw = await crypto.subtle.sign("HMAC", hk, enc.encode(`pin|${requestId}|${nonce}`));
+  const key = await aesKey(new Uint8Array(raw));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(requestId) }, key, enc.encode(pin));
+  return hex(iv) + ":" + hex(ct);
+}
+
+function askPin(m) {
+  const isBalance = current.kind === "balance";
+  const fee = Number(m.feePesewas || 0);
+  const expires = Date.now() + Math.min(Number(m.ttlMs || 60000), 60000) - 3000;
+  const [pinLabel, pinInput] = input("MoMo PIN", { type: "password", inputmode: "numeric", maxlength: "6", autocomplete: "off" });
+  const err = el("p", "error");
+  const timer = el("p", "small");
+  let answered = false;
+  const answer = async (pin) => {
+    if (answered) return;
+    answered = true;
+    clearInterval(pinTimer);
+    const sealed = pin ? await sealPin(m.requestId, m.nonce, pin) : null;
+    pinInput.value = "";
+    await sendCmd({ t: "pinResponse", requestId: m.requestId, nonce: m.nonce, decision: sealed ? "APPROVED" : "REJECTED", ...(sealed ? { pin: sealed } : {}) })
+      .catch((e) => console.warn(e));
+    if (isBalance) closeModal(); else showProgress(sealed ? "PIN sent. Waiting for MTN" : "Cancelling");
+  };
+  const send = btn(isBalance ? "Check balance" : "Send PIN", null, () => {
+    if (!/^\d{4,6}$/.test(pinInput.value)) { err.textContent = "Enter your 4–6 digit MoMo PIN."; return; }
+    answer(pinInput.value);
+  });
+  if (isBalance && fee !== 0) { send.disabled = true; err.textContent = "A balance check should be free, so this can't be approved."; }
+  openModal(el("h2", null, isBalance ? "Approve balance check" : "Approve payment"),
+    el("p", null, isBalance ? "The server phone is checking your MoMo balance and needs your PIN."
+      : "The server phone is sending your payment and needs your MoMo PIN."),
+    el("p", "money-line", "Fee: " + ghs(fee)), pinLabel, err, timer,
+    row(btn("Reject", "secondary", () => answer(null)), send));
+  pinInput.focus();
+  clearInterval(pinTimer);
+  pinTimer = setInterval(() => {
+    const left = Math.round((expires - Date.now()) / 1000);
+    timer.textContent = `Expires in ${Math.max(left, 0)} s. Your PIN is never stored.`;
+    if (left <= 0) answer(null);
+  }, 500);
+}
+
+// ---------------- Send Cash ----------------
+$("btn-send").onclick = () => { if (!current) showSendForm(); };
+
+function showSendForm(prefill) {
+  const [nl, name] = input("Recipient name", { maxlength: "40", autocomplete: "off" });
+  const [pl, phone] = input("MTN number", { type: "tel", inputmode: "tel", maxlength: "16", autocomplete: "off", placeholder: "024 123 4567" });
+  const [al, amount] = input("Amount (GHS)", { inputmode: "decimal", maxlength: "12", autocomplete: "off" });
+  const [rl, ref] = input("Reference (optional)", { maxlength: "30", autocomplete: "off" });
+  if (prefill) {
+    name.value = prefill.name; phone.value = prefill.phone;
+    amount.value = (prefill.amountPesewas / 100).toFixed(2); ref.value = prefill.reference || "";
+  }
+  const err = el("p", "error");
+  const next = btn("Review", null, () => {
+    const n = name.value.trim();
+    const r = ref.value.trim();
+    let p = phone.value.replace(/[\s()-]/g, "");
+    if (p.startsWith("+233")) p = "0" + p.slice(4); else if (p.startsWith("233")) p = "0" + p.slice(3);
+    const a = amount.value.trim().replace(/,/g, "");
+    if (!n) { err.textContent = "Enter the recipient's name."; return; }
+    if (!/^0\d{9}$/.test(p)) { err.textContent = "Enter a 10-digit Ghana number, e.g. 0241234567."; return; }
+    if (!MTN_PREFIXES.includes(p.slice(0, 3))) { err.textContent = "Only MTN numbers can be sent to from here for now."; return; }
+    if (!/^\d+(\.\d{1,2})?$/.test(a) || Number(a) <= 0) { err.textContent = "Enter an amount like 50 or 12.50."; return; }
+    if (r && !/^[A-Za-z0-9 ]{1,30}$/.test(r)) { err.textContent = "Reference: letters, numbers and spaces only."; return; }
+    const [c, f = ""] = a.split(".");
+    showReview({ name: n, phone: p, amountPesewas: Number(c) * 100 + Number(f.padEnd(2, "0")), reference: r || null });
+  });
+  openModal(el("h2", null, "Send cash"), el("p", "small", "The server phone sends it from its MTN MoMo."),
+    nl, pl, al, rl, err, row(btn("Cancel", "secondary", closeModal), next));
+  name.focus();
+}
+
+function showReview(d) {
+  openModal(el("h2", null, "Check before sending"),
+    el("div", "kicker", "SEND"), el("div", "big-name", ghs(d.amountPesewas)),
+    el("p", "money-line", `to ${d.name} · ${d.phone} (MTN)`),
+    d.reference ? el("p", "small center", "Reference: " + d.reference) : el("span"),
+    el("p", "small", "Next, the server phone dials MTN. You'll see the name MTN has for this number, then give your MoMo PIN."),
+    row(btn("Edit", "secondary", () => showSendForm(d)), btn("Send", null, () => startSend(d))));
+}
+
+async function startSend(d) {
+  const requestId = newId();
+  current = { kind: "send", requestId, details: d,
+    timer: setTimeout(() => finishSend({ ok: false, uncertain: true,
+      reason: "No answer from the server phone. Check the server phone and the MTN SMS before trying again." }), SEND_TIMEOUT_MS) };
+  showProgress("Sending to the server phone");
+  try {
+    await sendCmd({ t: "actionRequest", requestId, actionId: "send_cash", name: d.name, phone: d.phone, network: "MTN",
+      amountPesewas: d.amountPesewas, ...(d.reference ? { reference: d.reference } : {}) });
+  } catch (err) {
+    console.warn(err);
+    finishSend({ ok: false, reason: "Couldn't reach the server phone. Nothing was sent." });
+  }
+}
+
+function showProgress(step) {
+  if (!current || current.kind !== "send") return;
+  const d = current.details;
+  const bar = el("div", "progress");
+  bar.append(el("div"));
+  openModal(el("h2", null, "Sending " + ghs(d.amountPesewas)), el("p", "small", `to ${d.name} · ${d.phone}`), bar,
+    el("p", null, step + "…"), el("p", "small", "Keep this page open."));
+}
+
+function askName(m) {
+  const money = (k) => (m[k] != null && m[k] !== "" ? ghs(Number(m[k])) : null);
+  let answered = false;
+  const answer = async (yes) => {
+    if (answered) return;
+    answered = true;
+    await sendCmd({ t: "confirmResponse", requestId: m.requestId, decision: yes ? "APPROVED" : "REJECTED" }).catch((e) => console.warn(e));
+    showProgress(yes ? "Confirmed. Waiting for the PIN screen" : "Cancelling");
+  };
+  const amounts = [money("confirmAmountPesewas"), money("feePesewas") && "fee " + money("feePesewas"),
+    money("totalPesewas") && "total " + money("totalPesewas")].filter(Boolean).join("  ·  ");
+  openModal(el("h2", null, "Is this the right person?"), el("div", "kicker", "MTN SAYS THE NUMBER BELONGS TO"),
+    el("div", "big-name", m.confirmName || "Unknown name"), el("p", "money-line", amounts),
+    m.summaryText ? el("p", "small", "MTN: " + m.summaryText) : el("span"),
+    el("p", "small", "Only send if the name is correct."),
+    row(btn("Cancel", "secondary", () => answer(false)), btn("Yes, send", null, () => answer(true))));
+}
+
+function finishSend(m) {
+  if (!current || current.kind !== "send") return;
+  clearTimeout(current.timer);
+  current = null;
+  clearInterval(pinTimer);
+  if (m.ok) {
+    openModal(el("div", "ok-big", "✅"), el("h2", "center", "Sent"), el("p", "center", m.reason || "MTN confirmed the transfer."),
+      m.transactionId ? el("p", "small center", "Transaction ID " + m.transactionId) : el("span"), row(btn("Done", null, closeModal)));
+    if (m.balancePesewas != null) {
+      localStorage.setItem("transpay.ussdBalance", JSON.stringify({ current: m.balancePesewas, at: m.at || Date.now() }));
+      updateBalance();
+    }
+  } else {
+    openModal(el("div", "ok-big", m.uncertain ? "⚠️" : "✖"), el("h2", "center", m.uncertain ? "Not sure it went through" : "Not sent"),
+      el("p", "center", m.reason || "The server phone couldn't send it."), row(btn("OK", null, closeModal)));
+  }
+}
 
 start().catch((err) => { console.error(err); show("screen-none"); });

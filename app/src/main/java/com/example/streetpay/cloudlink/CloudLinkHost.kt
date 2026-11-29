@@ -67,6 +67,8 @@ object CloudLinkHost {
     @Volatile private var pendingUntil = 0L
     private var requestsListener: ListenerRegistration? = null
     private var txListener: ListenerRegistration? = null
+    private var cmdListener: ListenerRegistration? = null
+    private const val CMD_MAX_AGE_MS = 2 * 60_000L
 
     private fun db() = FirebaseFirestore.getInstance()
     private fun prefs(context: Context) = SecurePrefs.get(context, PREFS)
@@ -89,13 +91,14 @@ object CloudLinkHost {
             if (CloudConnection.ensureSignedIn() == null) { _error.value = "No internet: web devices can't connect right now."; return@launch }
             ensureLinkDoc(app)
             listenRequests(app)
-            if (_devices.value.isNotEmpty()) listenSeen(app)
+            if (_devices.value.isNotEmpty()) { listenSeen(app); listenCommands(app) }
         }
     }
 
     fun stop() {
         requestsListener?.remove(); requestsListener = null
         txListener?.remove(); txListener = null
+        cmdListener?.remove(); cmdListener = null
     }
 
     private suspend fun ensureLinkDoc(app: Context) {
@@ -167,6 +170,7 @@ object CloudLinkHost {
             saveDevices(app, _devices.value.filterNot { it.uid == req.uid } + Device(req.uid, req.name, k.copyOf(), System.currentTimeMillis()))
             cancelLinkCode()
             listenSeen(app)
+            listenCommands(app)
             backfill(app)
             null
         } catch (e: Exception) {
@@ -214,7 +218,10 @@ object CloudLinkHost {
             linkRef.collection("devices").document(d.uid)
                 .update(mapOf("wrappedKey" to CloudLinkCrypto.wrapDataKey(d.linkKey, newKey, version), "keyVersion" to version)).await()
         }
-        if (remaining.isEmpty()) { txListener?.remove(); txListener = null } else backfill(app)
+        if (remaining.isEmpty()) {
+            txListener?.remove(); txListener = null
+            cmdListener?.remove(); cmdListener = null
+        } else backfill(app)
     }
 
     // ---------------- transaction feed ----------------
@@ -294,6 +301,69 @@ object CloudLinkHost {
         dao.setSeen(row.id, seen, if (seen) at else null, System.currentTimeMillis())
         dao.findByTransactionId(row.transactionId)?.let { SyncEvents.recordUpsert(db, it) } // re-uploads with seenBy = server
     }
+
+    // ---------------- commands from browsers (balance, Send Cash) ----------------
+
+    /** A linked browser: replies go to its own inbox, encrypted with its link key. */
+    private class WebPeer(private val app: Context, val device: Device) : com.example.streetpay.actions.RemotePeer {
+        override val id = "web:" + device.uid
+        override val label = device.name
+        override fun send(text: String): Boolean {
+            if (_devices.value.none { it.uid == device.uid }) return false
+            val ref = db().collection("links").document(sid(app)).collection("devices").document(device.uid)
+                .collection("inbox").document()
+            ref.set(mapOf(
+                "c" to CloudLinkCrypto.encrypt(device.linkKey, text.toByteArray(Charsets.UTF_8), "msg|" + ref.id),
+                "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+            )).addOnFailureListener { Log.w(TAG, "Reply to browser failed: ${it.javaClass.simpleName}") }
+            return true
+        }
+    }
+
+    private fun listenCommands(app: Context) {
+        if (cmdListener != null) return
+        cmdListener = db().collection("links").document(sid(app)).collection("cmds")
+            .addSnapshotListener { snap, e ->
+                if (e != null || snap == null) return@addSnapshotListener
+                for (change in snap.documentChanges) {
+                    if (change.type != DocumentChange.Type.ADDED) continue
+                    val d = change.document
+                    d.reference.delete() // each command is handled once
+                    val device = _devices.value.firstOrNull { it.uid == d.getString("by") } ?: continue
+                    val created = d.getTimestamp("createdAt")?.toDate()?.time ?: continue
+                    if (System.currentTimeMillis() - created > CMD_MAX_AGE_MS) continue // stale: never act on it
+                    val text = CloudLinkCrypto.decrypt(device.linkKey, d.getString("c") ?: continue, "cmd|" + d.id)
+                        ?.let { String(it, Charsets.UTF_8) } ?: continue
+                    val msg = runCatching { JSONObject(text) }.getOrNull() ?: continue
+                    handleCommand(app, msg, WebPeer(app, device))
+                }
+            }
+    }
+
+    /** Same messages as the paired phone sends over Wi-Fi. */
+    private fun handleCommand(app: Context, msg: JSONObject, peer: WebPeer) {
+        val requestId = msg.optString("requestId")
+        when (msg.optString("t")) {
+            SyncProtocol.BALANCE_REQUEST -> if (requestId.isNotBlank()) {
+                main.post { com.example.streetpay.ussd.ServerBalanceCheck.onRequest(app, requestId, peer) }
+            }
+            SyncProtocol.ACTION_REQUEST -> com.example.streetpay.actions.ServerActionHost.onRequest(app, msg, peer)
+            SyncProtocol.CONFIRM_RESPONSE ->
+                com.example.streetpay.actions.ServerActionHost.onConfirmResponse(requestId, msg.optString("decision") == "APPROVED", peer.id)
+            SyncProtocol.PIN_RESPONSE -> {
+                val approved = msg.optString("decision") == "APPROVED"
+                val nonce = msg.optString("nonce")
+                val sealed = msg.optString("pin").takeIf { it.isNotBlank() }
+                // Sealed with this browser's own key: another device's answer can't open.
+                main.post {
+                    com.example.streetpay.ussd.ServerBalanceCheck.onPinResponse(requestId, nonce, approved, sealed, peer.device.linkKey)
+                    com.example.streetpay.actions.ServerActionHost.onPinResponse(requestId, nonce, approved, sealed, peer.device.linkKey)
+                }
+            }
+        }
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     // ---------------- local storage ----------------
 
