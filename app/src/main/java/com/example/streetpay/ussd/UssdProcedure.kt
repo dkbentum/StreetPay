@@ -127,16 +127,19 @@ object UssdEngine {
 
     // ---------------- helpers used by procedures ----------------
 
-    private val AMOUNT = "([\\d,]+\\.\\d{2})"
+    // "1", "1.5", "1.50", "1,200.00"; currency written GHS, GHC, GH¢ or GH₵.
+    private const val AMOUNT = """([\d,]*\d(?:\.\d{1,2})?)"""
+    const val CURRENCY = """(?:GHS|GHC|GH\s*¢|GH₵|¢)"""
 
     /** Amount in pesewas after [label] ("Current Balance: GHS 1,234.56" -> 123456). */
     fun amountAfter(label: String, text: String): Long? {
         // Words of the label may be split across lines ("Available\n\nBalance").
         val labelPattern = label.trim().split(Regex("\\s+")).joinToString("\\s+") { Regex.escape(it) }
-        val m = Regex("$labelPattern\\s*:?\\s*GHS\\s*$AMOUNT", RegexOption.IGNORE_CASE).find(text) ?: return null
+        val m = Regex("""$labelPattern\s*:?\s*$CURRENCY\s*$AMOUNT""", RegexOption.IGNORE_CASE).find(text) ?: return null
         val cleaned = m.groupValues[1].replace(",", "")
-        val (cedis, pesewas) = cleaned.split(".")
-        return cedis.toLong() * 100 + pesewas.toLong()
+        val cedis = cleaned.substringBefore(".").toLongOrNull() ?: return null
+        val pesewas = cleaned.substringAfter(".", "").padEnd(2, '0').toLong()
+        return cedis * 100 + pesewas
     }
 }
 
@@ -204,12 +207,14 @@ object MtnProcedures {
     const val KEY_SENT_AMOUNT = "sentAmountPesewas"
     const val KEY_BALANCE = "balancePesewas"
     const val KEY_TRANSACTION_ID = "transactionId"
+    /** MTN's own summary text, shown in the confirm box because the MTN dialog is covered. */
+    const val KEY_SUMMARY_TEXT = "summaryText"
 
     /** Typed when the person left the reference empty but MTN asks for one. */
     const val DEFAULT_REFERENCE = "Payment"
 
-    private val SUMMARY_NAME = Regex("""Transfer\s+to\s+(.+?)\s+for\s+GHS""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val SENT_NAME = Regex("""sent\s+GHS\s*[\d,]+\.\d{2}\s+to\s+(.+?)\s*\.\s*Fee""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val SUMMARY_NAME = Regex("""Transfer\s+to\s+(.+?)\s+for\s+${UssdEngine.CURRENCY}""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val SENT_NAME = Regex("""sent\s+${UssdEngine.CURRENCY}\s*[\d,]*\d(?:\.\d{1,2})?\s+to\s+(.+?)\s*\.\s*Fee""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val TRANSACTION_ID = Regex("""Trans(?:action)?\s*ID\s*[:#.]?\s*([A-Za-z0-9.]*\d[A-Za-z0-9.]*)""", RegexOption.IGNORE_CASE)
     private val LONG_NUMBER = Regex("""\b\d{8,}\b""")
     private val SPACES = Regex("""\s+""")
@@ -273,7 +278,7 @@ object MtnProcedures {
                     guard = { screen ->
                         val shown = UssdEngine.amountAfter("for", screen.text)
                         when {
-                            shown == null -> "Couldn't read the amount on the MTN summary, so TransPay stopped. Nothing was sent."
+                            shown == null -> "Couldn't read the amount on the MTN summary, so TransPay stopped. Nothing was sent. MTN showed: \"${screen.text.replace(SPACES, " ").trim().take(220)}\""
                             shown != amountPesewas -> "MTN shows a different amount (GHS %d.%02d), so TransPay stopped. Nothing was sent.".format(shown / 100, shown % 100)
                             else -> null
                         }
@@ -283,6 +288,7 @@ object MtnProcedures {
                         buildMap {
                             put(KEY_CONFIRM_NAME, name)
                             put(KEY_CONFIRM_AMOUNT, amountPesewas.toString())
+                            put(KEY_SUMMARY_TEXT, screen.text.replace(SPACES, " ").trim().take(300))
                             UssdEngine.amountAfter("Fee is", screen.text)?.let { put(KEY_FEE, it.toString()) }
                             UssdEngine.amountAfter("Tax amount is", screen.text)?.let { put(KEY_TAX, it.toString()) }
                             UssdEngine.amountAfter("Total Amount is", screen.text)?.let { put(KEY_TOTAL, it.toString()) }
@@ -325,7 +331,8 @@ object MtnProcedures {
             money(KEY_CONFIRM_AMOUNT)?.let { "Amount: $it" },
             money(KEY_FEE)?.let { "Fee: $it" },
             money(KEY_TAX)?.let { "Tax: $it" },
-            money(KEY_TOTAL)?.let { "Total: $it" }
+            money(KEY_TOTAL)?.let { "Total: $it" },
+            data[KEY_SUMMARY_TEXT]?.let { "MTN says: $it" }
         )
     }
 }

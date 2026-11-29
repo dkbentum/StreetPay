@@ -309,7 +309,7 @@ fun ActionRunScreen(runId: String, viewModel: ActionsViewModel, safetyViewModel:
                     icon = statusIcon(status),
                     title = statusTitle(status),
                     supporting = r.statusReason ?: statusHint(status),
-                    supportingMaxLines = 4
+                    supportingMaxLines = if (status == RunStatus.FAILED) 12 else 4
                 ) { StatusPill(statusLabel(status), statusTone(status)) }
             }
             if (alerts.isNotEmpty()) {

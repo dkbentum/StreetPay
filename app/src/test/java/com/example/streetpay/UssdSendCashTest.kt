@@ -65,6 +65,28 @@ class UssdSendCashTest {
     }
 
     @Test
+    fun wholeAmountsAndOtherCurrencySignsAreRead() {
+        val p = MtnProcedures.sendCash("0241234567", 100, "ref")
+        for (text in listOf(
+            "Transfer to KOFI MENSAH for GHS 1 with Reference: ref. Fee is GHS 0, Tax amount is GHS 0. Total Amount is GHS 1. # for next",
+            "Transfer to KOFI MENSAH for GHS1.00 with Reference: ref. Fee is GHS0.00. Total Amount is GHS1.00",
+            "Transfer to KOFI MENSAH for GH¢ 1.0 with Reference: ref. Fee is GH¢ 0.00. Total Amount is GH¢ 1.00"
+        )) {
+            val d = UssdEngine.decide(p, 6, UssdScreen(text, true))
+            assertTrue(text, d is UssdDecision.Confirm)
+            assertEquals("KOFI MENSAH", (d as UssdDecision.Confirm).data[MtnProcedures.KEY_CONFIRM_NAME])
+        }
+        assertEquals(150L, UssdEngine.amountAfter("for", "for GHS 1.5"))
+        assertEquals(120000L, UssdEngine.amountAfter("is", "is GHS 1,200"))
+    }
+
+    @Test
+    fun unreadableAmountShowsMtnText() {
+        val d = UssdEngine.decide(proc, 6, UssdScreen("Transfer to KOFI for one cedi. Total Amount is due", true)) as UssdDecision.Fail
+        assertTrue(d.reason.contains("MTN showed: \"Transfer to KOFI"))
+    }
+
+    @Test
     fun referenceScreenMayBeSkipped() {
         assertTrue(UssdEngine.decide(proc, 5, summary) is UssdDecision.Confirm)
     }
@@ -182,5 +204,6 @@ class UssdSendCashTest {
     fun confirmBoxLines() {
         val lines = MtnProcedures.confirmLines(mapOf(MtnProcedures.KEY_CONFIRM_NAME to "ABIGAIL", MtnProcedures.KEY_CONFIRM_AMOUNT to "1", MtnProcedures.KEY_FEE to "0"))
         assertEquals(listOf("MTN name: ABIGAIL", "Amount: GHS 0.01", "Fee: GHS 0.00"), lines)
+        assertTrue(MtnProcedures.confirmLines(mapOf(MtnProcedures.KEY_SUMMARY_TEXT to "Transfer to X")).single().startsWith("MTN says:"))
     }
 }
