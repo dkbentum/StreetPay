@@ -356,19 +356,32 @@ fun ActionRunScreen(runId: String, viewModel: ActionsViewModel, safetyViewModel:
             var sendError by remember(runId) { mutableStateOf<String?>(null) }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (sendable) {
+                    // Paired with a Server phone: that phone dials MTN on its SIM; this phone confirms the name and gives the PIN.
+                    val viaServer = remember(r.id) {
+                        com.example.streetpay.data.AppPrefs.appMode(context) == com.example.streetpay.data.AppMode.STANDARD &&
+                            RemoteActionClient.canUse(context)
+                    }
                     Button(
                         onClick = {
                             sendError = null
-                            val activity = context.findFragmentActivity()
-                            if (activity == null) sendError = "Couldn't open the fingerprint check."
-                            else MtnUssdExecutor.sendNow(activity, r.id) { sendError = it }
+                            if (viaServer) RemoteActionClient.send(context, r.id) { sendError = it }
+                            else {
+                                val activity = context.findFragmentActivity()
+                                if (activity == null) sendError = "Couldn't open the fingerprint check."
+                                else MtnUssdExecutor.sendNow(activity, r.id) { sendError = it }
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(if (viaServer) Icons.Default.Dns else Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Send now")
+                        Text(if (viaServer) "Send on server phone" else "Send now")
                     }
+                    if (viaServer) Text(
+                        "The server phone dials MTN. You'll confirm the name and give your PIN here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     sendError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 }
                 if (!status.isFinal && status != RunStatus.RUNNING && (status != RunStatus.READY || sendable)) {

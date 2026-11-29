@@ -41,6 +41,11 @@ interface SyncClientBackend {
     fun onPinRequest(request: JSONObject) {}
     /** Result of a balance check run on the Server phone. */
     fun onBalanceResult(result: JSONObject) {}
+    /** The Server phone shows MTN's recipient name for an action this phone started. */
+    fun onConfirmRequest(request: JSONObject) {}
+    /** Progress / final result of an action this phone started on the Server phone. */
+    fun onActionStatus(status: JSONObject) {}
+    fun onActionResult(result: JSONObject) {}
 }
 
 enum class SyncState { IDLE, CONNECTING, CONNECTED, OFFLINE, REVOKED }
@@ -255,6 +260,9 @@ class SyncClient(
             SyncProtocol.APPROVAL_REQUEST -> if (authenticated) backend.onApprovalRequest(msg)
             SyncProtocol.PIN_REQUEST -> if (authenticated) backend.onPinRequest(msg)
             SyncProtocol.BALANCE_RESULT -> if (authenticated) backend.onBalanceResult(msg)
+            SyncProtocol.CONFIRM_REQUEST -> if (authenticated) backend.onConfirmRequest(msg)
+            SyncProtocol.ACTION_STATUS -> if (authenticated) backend.onActionStatus(msg)
+            SyncProtocol.ACTION_RESULT -> if (authenticated) backend.onActionResult(msg)
         }
     }
 

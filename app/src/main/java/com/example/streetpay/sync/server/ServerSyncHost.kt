@@ -224,14 +224,23 @@ object ServerSyncHost {
         override fun onPairedDeviceDisconnected() {
             AuthorizationManager.onPairedDisconnected(context)
             com.example.streetpay.ussd.ServerBalanceCheck.onPairedDisconnected()
+            com.example.streetpay.actions.ServerActionHost.onPairedDisconnected()
         }
+
+        override fun onActionRequest(request: org.json.JSONObject) =
+            com.example.streetpay.actions.ServerActionHost.onRequest(context, request)
+
+        override fun onConfirmResponse(requestId: String, approved: Boolean) =
+            com.example.streetpay.actions.ServerActionHost.onConfirmResponse(requestId, approved)
 
         override fun onBalanceRequest(requestId: String) =
             com.example.streetpay.ussd.ServerBalanceCheck.onRequest(context, requestId)
 
         override fun onPinResponse(requestId: String, nonce: String, approved: Boolean, sealedPin: String?) {
             val secret = pairedDevice()?.secretHex?.let(SyncProtocol::unhex) ?: return
+            // Only the one that opened this requestId accepts it; the other ignores it.
             com.example.streetpay.ussd.ServerBalanceCheck.onPinResponse(requestId, nonce, approved, sealedPin, secret)
+            com.example.streetpay.actions.ServerActionHost.onPinResponse(requestId, nonce, approved, sealedPin, secret)
         }
 
         override suspend fun applySeen(txKey: String, seen: Boolean, at: Long): Boolean {

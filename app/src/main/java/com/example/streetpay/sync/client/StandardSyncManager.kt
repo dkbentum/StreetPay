@@ -250,8 +250,22 @@ object StandardSyncManager {
             _status.value = _status.value.copy(serverName = serverName)
         }
 
-        override fun onPinRequest(request: JSONObject) =
-            com.example.streetpay.ussd.RemoteBalanceClient.onPinRequest(request, _status.value.serverName ?: "the server phone")
+        override fun onPinRequest(request: JSONObject) {
+            val server = _status.value.serverName ?: "the server phone"
+            // Each client only takes PIN requests for things it started.
+            if (!com.example.streetpay.actions.RemoteActionClient.onPinRequest(request, server)) {
+                com.example.streetpay.ussd.RemoteBalanceClient.onPinRequest(request, server)
+            }
+        }
+
+        override fun onConfirmRequest(request: JSONObject) =
+            com.example.streetpay.actions.RemoteActionClient.onConfirmRequest(request, _status.value.serverName ?: "the server phone")
+
+        override fun onActionStatus(status: JSONObject) =
+            com.example.streetpay.actions.RemoteActionClient.onStatus(status)
+
+        override fun onActionResult(result: JSONObject) =
+            com.example.streetpay.actions.RemoteActionClient.onResult(context, result)
 
         override fun onBalanceResult(result: JSONObject) =
             com.example.streetpay.ussd.RemoteBalanceClient.onResult(context, result)

@@ -40,6 +40,15 @@ object SyncProtocol {
     const val PIN_REQUEST = "pinRequest"
     const val PIN_RESPONSE = "pinResponse"
     const val BALANCE_RESULT = "balanceResult"
+    /**
+     * An action (Send Cash) started on the paired phone and run on the Server phone's MoMo SIM.
+     * The Server phone asks the paired phone to confirm MTN's recipient name and for the PIN.
+     */
+    const val ACTION_REQUEST = "actionRequest"
+    const val CONFIRM_REQUEST = "confirmRequest"
+    const val CONFIRM_RESPONSE = "confirmResponse"
+    const val ACTION_STATUS = "actionStatus"
+    const val ACTION_RESULT = "actionResult"
 
     // authFail reasons
     const val REASON_UNKNOWN_DEVICE = "unknown_device"

@@ -60,6 +60,10 @@ interface SyncServerBackend {
     fun onBalanceRequest(requestId: String) {}
     /** The paired phone answered a PIN request (sealed PIN, never logged or stored). */
     fun onPinResponse(requestId: String, nonce: String, approved: Boolean, sealedPin: String?) {}
+    /** The paired phone asks this phone to run an action (raw message, validated by the receiver). */
+    fun onActionRequest(request: JSONObject) {}
+    /** The paired phone answered a recipient-name confirmation. */
+    fun onConfirmResponse(requestId: String, approved: Boolean) {}
 }
 
 /** Asks the person holding the Server phone to allow a pairing (admin PIN on the phone). */
@@ -247,6 +251,11 @@ class SyncServer(
                     nonce = msg.optString("nonce"),
                     approved = msg.optString("decision") == "APPROVED",
                     sealedPin = msg.optString("pin").takeIf { it.isNotBlank() }
+                )
+                SyncProtocol.ACTION_REQUEST -> backend.onActionRequest(msg)
+                SyncProtocol.CONFIRM_RESPONSE -> backend.onConfirmResponse(
+                    requestId = msg.optString("requestId"),
+                    approved = msg.optString("decision") == "APPROVED"
                 )
                 SyncProtocol.UNPAIR -> {
                     backend.removePairedDevice()
