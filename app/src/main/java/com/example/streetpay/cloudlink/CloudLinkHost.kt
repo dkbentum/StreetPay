@@ -88,7 +88,8 @@ object CloudLinkHost {
         appContext = app
         _devices.value = loadDevices(app)
         scope.launch {
-            if (CloudConnection.ensureSignedIn() == null) { _error.value = "No internet: web devices can't connect right now."; return@launch }
+            if (CloudConnection.ensureSignedIn() == null) { Log.w(TAG, "Not signed in"); _error.value = "No internet: web devices can't connect right now."; return@launch }
+            Log.i(TAG, "Web devices linked: ${_devices.value.size}")
             ensureLinkDoc(app)
             listenRequests(app)
             if (_devices.value.isNotEmpty()) { listenSeen(app); listenCommands(app) }
@@ -322,19 +323,23 @@ object CloudLinkHost {
 
     private fun listenCommands(app: Context) {
         if (cmdListener != null) return
+        Log.i(TAG, "Listening for browser commands")
         cmdListener = db().collection("links").document(sid(app)).collection("cmds")
             .addSnapshotListener { snap, e ->
-                if (e != null || snap == null) return@addSnapshotListener
+                if (e != null) { Log.w(TAG, "Command listener stopped: ${(e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ?: e.javaClass.simpleName}"); cmdListener = null; return@addSnapshotListener }
+                if (snap == null) return@addSnapshotListener
                 for (change in snap.documentChanges) {
                     if (change.type != DocumentChange.Type.ADDED) continue
                     val d = change.document
                     d.reference.delete() // each command is handled once
-                    val device = _devices.value.firstOrNull { it.uid == d.getString("by") } ?: continue
+                    val device = _devices.value.firstOrNull { it.uid == d.getString("by") }
+                    if (device == null) { Log.w(TAG, "Command from an unknown device ignored"); continue }
                     val created = d.getTimestamp("createdAt")?.toDate()?.time ?: continue
-                    if (System.currentTimeMillis() - created > CMD_MAX_AGE_MS) continue // stale: never act on it
+                    if (System.currentTimeMillis() - created > CMD_MAX_AGE_MS) { Log.i(TAG, "Stale command ignored"); continue } // never act on old ones
                     val text = CloudLinkCrypto.decrypt(device.linkKey, d.getString("c") ?: continue, "cmd|" + d.id)
                         ?.let { String(it, Charsets.UTF_8) } ?: continue
                     val msg = runCatching { JSONObject(text) }.getOrNull() ?: continue
+                    Log.i(TAG, "Browser command: ${msg.optString("t")}") // type only
                     handleCommand(app, msg, WebPeer(app, device))
                 }
             }

@@ -372,7 +372,7 @@ function onMessage(m) {
   switch (m.t) {
     case "pinRequest": askPin(m); break;
     case "confirmRequest": askName(m); break;
-    case "actionStatus": if (current.kind === "send") showProgress(m.step); break;
+    case "actionStatus": if (current.kind === "send" && !current.prompt) showProgress(m.step); break;
     case "balanceResult": finishBalance(m); break;
     case "actionResult": finishSend(m); break;
   }
@@ -449,9 +449,11 @@ function askPin(m) {
   const err = el("p", "error");
   const timer = el("p", "small");
   let answered = false;
+  current.prompt = true;
   const answer = async (pin) => {
     if (answered) return;
     answered = true;
+    if (current) current.prompt = false;
     clearInterval(pinTimer);
     const sealed = pin ? await sealPin(m.requestId, m.nonce, pin) : null;
     pinInput.value = "";
@@ -546,9 +548,11 @@ function showProgress(step) {
 function askName(m) {
   const money = (k) => (m[k] != null && m[k] !== "" ? ghs(Number(m[k])) : null);
   let answered = false;
+  current.prompt = true;
   const answer = async (yes) => {
     if (answered) return;
     answered = true;
+    if (current) current.prompt = false;
     await sendCmd({ t: "confirmResponse", requestId: m.requestId, decision: yes ? "APPROVED" : "REJECTED" }).catch((e) => console.warn(e));
     showProgress(yes ? "Confirmed. Waiting for the PIN screen" : "Cancelling");
   };

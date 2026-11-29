@@ -110,10 +110,12 @@ object ServerActionHost {
         }
         val confirmer: com.example.streetpay.ussd.Confirmer = { data, decide ->
             confirms[req.requestId] = decide
+            // Status first: a status arriving after the question must never cover it up.
+            status(peer, req.requestId, "Confirm the name MTN shows")
             if (!peer.send(RemoteActionProtocol.confirmRequest(req.requestId, data))) {
                 confirms.remove(req.requestId)
                 decide(false)
-            } else status(peer, req.requestId, "Confirm the name MTN shows")
+            }
         }
         val procedure = MtnProcedures.sendCash(run.phone, run.amountPesewas, run.reference)
         val started = UssdRunner.start(app, procedure, BalanceCheck.chosenSimHandle(app), pin, confirmer) { result ->
